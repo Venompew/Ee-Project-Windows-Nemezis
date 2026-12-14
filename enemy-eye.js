@@ -298,11 +298,21 @@ function readConfig() {
       String(guild).trim(), Array.isArray(names) ? [...new Set(names.map((name) => String(name).trim()).filter(Boolean))] : []
     ]))
     : {};
+  config.statusGuilds = Array.isArray(enemyList.statusGuilds) ? enemyList.statusGuilds.map((name) => String(name).trim()).filter(Boolean) : [];
+  config.allyGuilds = [...new Set([
+    ...config.statusGuilds,
+    ...(Array.isArray(enemyList.allyGuilds) ? enemyList.allyGuilds.map((name) => String(name).trim()).filter(Boolean) : [])
+  ])];
+  const allyGuildKeys = new Set(config.allyGuilds.map(normalize));
+  config.enemyAlertGuilds = Object.fromEntries(Object.entries(config.enemyGuilds).filter(([guild]) => !allyGuildKeys.has(normalize(guild))));
+  const allyMemberKeys = new Set(Object.entries(config.enemyGuilds)
+    .filter(([guild]) => allyGuildKeys.has(normalize(guild)))
+    .flatMap(([, members]) => members.map(normalize)));
   const configuredEnemies = Array.isArray(enemyList.enemyNames) ? enemyList.enemyNames : [];
   config.enemyNames = [...new Set([
     ...configuredEnemies.map((name) => String(name).trim()).filter(Boolean),
-    ...Object.values(config.enemyGuilds).flat()
-  ])];
+    ...Object.values(config.enemyAlertGuilds).flat()
+  ])].filter((name) => !allyMemberKeys.has(normalize(name)));
   config.monitors = Array.isArray(readJson(MONITORS_PATH, []))
     ? readJson(MONITORS_PATH, [])
       .filter((monitor) => monitor && typeof monitor.locationLabel === "string")
@@ -788,7 +798,7 @@ async function run() {
   console.log("Local settings files are config.json, monitors.json, discord.json, and enemy-list.json.");
   await ensureChrome(config);
 
-  console.log("Enemy Eye build: 2026-12-14-console-result-capture-v1");
+  console.log("Enemy Eye build: 2026-12-14-ignore-allies-v1");
   console.log("Log into Minibia in the Enemy Eye Chrome window. Monitoring starts when the game character is loaded.");
   console.log(`Location: ${config.locationLabel} · Enemy names: ${config.enemyNames.length} · Discord: ${validWebhook(config.discordWebhookUrl) ? "configured" : "not configured"}`);
   console.log(`Chrome options for next launch: ${config.lowRamMode ? "Low-RAM" : "standard"}; background drawing: ${config.keepGameDrawingInBackground ? "on" : "off"}; background tabs at full speed: ${config.backgroundTabsAtFullSpeed ? "on" : "off"}.`);
