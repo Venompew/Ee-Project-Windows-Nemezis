@@ -29,5 +29,6 @@ Pliki `config.json`, `monitors.json`, `discord.json` i `enemy-list.json` są lok
 - Prywatne `Status` zwraca stan działania i wykryte postacie na skonfigurowanych miejscach.
 - Prywatne `Search "Player name"` uruchamia Exiva dla zalogowanych postaci i zwraca odpowiedzi serwera. Dostęp do poleceń kontroluje `statusGuilds`.
 - Opcjonalny sygnał ruchu co najmniej co 5 minut można włączyć w `config.json`.
+- Alert masowego ruchu gildii enemy wysyła `@everyone`, gdy co najmniej 5 unikalnych członków gildii pojawi się w tej samej lokalizacji w ciągu 60 sekund. Próg, okno i 15-minutowy cooldown można zmienić w `config.json`.
 
 Zmiana ustawień Chrome zadziała po zamknięciu profilu Enemy Eye i ponownym uruchomieniu programu.
