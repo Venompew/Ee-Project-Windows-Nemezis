@@ -1,6 +1,6 @@
 {
   "chromePath": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-  "profilePath": "%LOCALAPPDATA%\\EnemyEye\\ChromeProfile",
+  "profilePath": "%LOCALAPPDATA%\\EnemyEye\\ChromeProfile-Nemesis",
   "debugPort": 9334,
   "lowRamMode": true,
   "keepGameDrawingInBackground": true,
@@ -8,78 +8,5 @@
   "antiConnectionLoss": true,
   "antiConnectionLossIntervalMinutes": 5,
   "gameUrl": "https://minibia.com/play/",
-  "playerName": "",
-  "loginWaitMinutes": 240,
-  "locationLabel": "Kazo North Bless",
-  "enemyNames": [],
-  "enemyGuilds": {
-    "Molotov": [],
-    "Resistencia latina": []
-  },
-  "monitors": [
-    {
-      "playerName": "",
-      "locationLabel": "Carlin Boat"
-    },
-    {
-      "playerName": "",
-      "locationLabel": "AB Boat"
-    },
-    {
-      "playerName": "",
-      "locationLabel": "Thais Boat"
-    },
-    {
-      "playerName": "",
-      "locationLabel": "Venore Boat"
-    },
-    {
-      "playerName": "",
-      "locationLabel": "Edron Boat"
-    },
-    {
-      "playerName": "",
-      "locationLabel": "Edron Carpet"
-    },
-    {
-      "playerName": "",
-      "locationLabel": "Farmine"
-    },
-    {
-      "playerName": "",
-      "locationLabel": "Farmine Carpet"
-    },
-    {
-      "playerName": "",
-      "locationLabel": "Cormaya"
-    },
-    {
-      "playerName": "",
-      "locationLabel": "Kazodron Boat"
-    },
-    {
-      "playerName": "",
-      "locationLabel": "Kazodron Bless North"
-    },
-    {
-      "playerName": "",
-      "locationLabel": "Liberty Bay"
-    },
-    {
-      "playerName": "",
-      "locationLabel": "Darashia"
-    },
-    {
-      "playerName": "",
-      "locationLabel": "Ankrahmun"
-    },
-    {
-      "playerName": "",
-      "locationLabel": "Port Hope"
-    }
-  ],
-  "discordWebhookUrl": "",
-  "statusGuilds": [
-    "New World Order"
-  ]
+  "loginWaitMinutes": 240
 }
