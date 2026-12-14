@@ -662,9 +662,35 @@ async function getSnapshot(target) {
 
 const OPEN_PRIVATE_CHAT = `(() => {
   const client=globalThis.TOWGeaQbX||globalThis.HdgOflWLmsR;
-  try{const channels=client&&client.zDCMyQpIigq&&client.zDCMyQpIigq.uMZoNlzMv;const channel=channels&&typeof channels.getChannel==="function"?channels.getChannel(__SENDER__):null;if(channel&&typeof channel.click==="function")channel.click();else{const element=[...document.querySelectorAll(".chat-title")].find(item=>item.textContent.trim()===__SENDER__);if(!element)return false;element.click();}const input=document.getElementById("chat-input");if(!input)return false;input.focus();return true;}catch(_){return false;}
+  try{
+    const channels=client&&client.zDCMyQpIigq&&client.zDCMyQpIigq.uMZoNlzMv;
+    if(!channels)return false;
+    const sender=__SENDER__;
+    if(typeof channels.iNJfNbdoaBn==="function"){channels.iNJfNbdoaBn(sender);return true;}
+    const channel=typeof channels.getChannel==="function"?channels.getChannel(sender):null;
+    if(channel&&typeof channel.click==="function"){channel.click();return true;}
+    const element=[...document.querySelectorAll(".chat-title")].find(item=>item.textContent.trim()===sender);
+    if(!element)return false;
+    element.click();
+    return true;
+  }catch(_){return false;}
 })()`;
-async function sendPrivateReply(targetId,recipient,message){const connection=connections.get(targetId);if(!connection)throw new Error("No active game connection for the private reply.");const expression=OPEN_PRIVATE_CHAT.replace("__SENDER__",JSON.stringify(recipient));const opened=await connection.send("Runtime.evaluate",{expression,returnByValue:true});if(opened.exceptionDetails||opened.result?.value!==true)throw new Error("Could not open private chat in the game client.");await connection.send("Input.insertText",{text:message});await connection.send("Input.dispatchKeyEvent",{type:"keyDown",key:"Enter",code:"Enter",windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});await connection.send("Input.dispatchKeyEvent",{type:"keyUp",key:"Enter",code:"Enter",windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});}
+const FOCUS_PRIVATE_CHAT = `(() => {
+  const client=globalThis.TOWGeaQbX||globalThis.HdgOflWLmsR;
+  try{
+    const channels=client&&client.zDCMyQpIigq&&client.zDCMyQpIigq.uMZoNlzMv;
+    const channel=channels&&typeof channels.getChannel==="function"?channels.getChannel(__SENDER__):null;
+    if(channel&&typeof channel.click==="function")channel.click();
+    const tab=[...document.querySelectorAll(".chat-title")].find(item=>item.textContent.trim()===__SENDER__);
+    if(tab)tab.click();
+    if(!channel&&!tab)return false;
+    const input=document.getElementById("chat-input");
+    if(!input)return false;
+    input.focus();
+    return document.activeElement===input;
+  }catch(_){return false;}
+})()`;
+async function sendPrivateReply(targetId,recipient,message){const connection=connections.get(targetId);if(!connection)throw new Error("No active game connection for the private reply.");const sender=JSON.stringify(recipient);const expression=OPEN_PRIVATE_CHAT.replace("__SENDER__",sender);const opened=await connection.send("Runtime.evaluate",{expression,returnByValue:true});if(opened.exceptionDetails||opened.result?.value!==true)throw new Error("Could not request a private chat in the game client.");let focused=false;for(let attempt=0;attempt<30;attempt++){const focusExpression=FOCUS_PRIVATE_CHAT.replaceAll("__SENDER__",sender);const result=await connection.send("Runtime.evaluate",{expression:focusExpression,returnByValue:true});if(!result.exceptionDetails&&result.result?.value===true){focused=true;break;}await pause(150);}if(!focused)throw new Error("Private chat did not become available after opening it.");await connection.send("Input.insertText",{text:message});await connection.send("Input.dispatchKeyEvent",{type:"keyDown",key:"Enter",code:"Enter",windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});await connection.send("Input.dispatchKeyEvent",{type:"keyUp",key:"Enter",code:"Enter",windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});}
 function parseSearchCommand(message){const text=String(message||"").trim();const match=/^search\s+(?:["“]([^"”]+)["”]|(.+))$/i.exec(text);const name=String(match&&(match[1]||match[2])||"").trim().replace(/^["“]|["”]$/g,"").trim();return name&&name.length<=40&&!/[\r\n]/.test(name)?name:null;}
 const OPEN_DEFAULT_CHAT = `(() => {const client=globalThis.TOWGeaQbX||globalThis.HdgOflWLmsR;const chat=client&&client.zDCMyQpIigq&&client.zDCMyQpIigq.uMZoNlzMv;const channel=chat&&typeof chat.getChannel==="function"?chat.getChannel("Default"):null;if(channel&&typeof channel.click==="function")channel.click();else{const element=[...document.querySelectorAll(".chat-title")].find(item=>item.textContent.trim()==="Default");if(!element)return false;element.click();}const input=document.getElementById("chat-input");if(!input)return false;input.textContent="";input.focus();return true;})()`;
 async function castExiva(targetId,targetName,playerName){const connection=connections.get(targetId);if(!connection)throw new Error("No active Chrome connection for "+playerName);const opened=await connection.send("Runtime.evaluate",{expression:OPEN_DEFAULT_CHAT,returnByValue:true});if(opened.exceptionDetails||opened.result?.value!==true)throw new Error("Could not select the Default chat for "+playerName);await connection.send("Input.insertText",{text:'exiva "'+targetName+'"'});const issuedAt=Date.now();await connection.send("Input.dispatchKeyEvent",{type:"keyDown",key:"Enter",code:"Enter",windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});await connection.send("Input.dispatchKeyEvent",{type:"keyUp",key:"Enter",code:"Enter",windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});return issuedAt;}
@@ -704,7 +730,7 @@ async function run() {
   console.log("Local settings files are config.json, monitors.json, discord.json, and enemy-list.json.");
   await ensureChrome(config);
 
-  console.log("Enemy Eye build: 2026-12-14-config-split-v1");
+  console.log("Enemy Eye build: 2026-12-14-private-chat-open-v1");
   console.log("Log into Minibia in the Enemy Eye Chrome window. Monitoring starts when the game character is loaded.");
   console.log(`Location: ${config.locationLabel} · Enemy names: ${config.enemyNames.length} · Discord: ${validWebhook(config.discordWebhookUrl) ? "configured" : "not configured"}`);
   console.log(`Chrome options for next launch: ${config.lowRamMode ? "Low-RAM" : "standard"}; background drawing: ${config.keepGameDrawingInBackground ? "on" : "off"}; background tabs at full speed: ${config.backgroundTabsAtFullSpeed ? "on" : "off"}.`);
