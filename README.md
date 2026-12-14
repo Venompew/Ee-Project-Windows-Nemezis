@@ -4,13 +4,12 @@ Ta kopia Enemy Eye jest przygotowana dla świata **Third**. Program monitoruje o
 
 ## Uruchomienie
 
-1. Zainstaluj Node.js 22 lub nowszy oraz GitHub CLI.
-2. Zaloguj GitHub CLI do konta mającego dostęp do prywatnego repozytorium: `gh auth login`.
-3. Uruchom `start-enemy-eye.cmd`. Przy pierwszym starcie aplikacja utworzy lokalne pliki ustawień z szablonów.
-4. Zaloguj się do Minibia w oknie Enemy Eye Chrome. Monitorowanie rusza po załadowaniu postaci.
-5. Uzupełnij pliki lokalne opisane niżej. Zmiany są wczytywane w trakcie działania programu.
+1. Zainstaluj Node.js 22 lub nowszy.
+2. Uruchom `start-enemy-eye.cmd`. Przy pierwszym starcie aplikacja utworzy lokalne pliki ustawień z szablonów.
+3. Zaloguj się do Minibia w oknie Enemy Eye Chrome. Monitorowanie rusza po załadowaniu postaci.
+4. Uzupełnij pliki lokalne opisane niżej. Zmiany są wczytywane w trakcie działania programu.
 
-Przy każdym starcie program sprawdza gałąź `main` tego repozytorium. Gdy pojawi się nowy commit, pobiera aktualizacje plików programu i szablonów, zachowuje lokalne ustawienia oraz uruchamia się ponownie. Do prywatnego repozytorium loguje się przez GitHub CLI; token nie jest zapisywany w plikach Enemy Eye. Jeśli GitHub CLI nie jest zalogowane, program zgłosi pominięcie aktualizacji i uruchomi bieżącą wersję.
+Przy każdym starcie program sprawdza gałąź `main` tego publicznego repozytorium. Gdy pojawi się nowy commit, pobiera aktualizacje plików programu i szablonów, zachowuje lokalne ustawienia oraz uruchamia się ponownie. GitHub CLI ani logowanie nie są potrzebne. Jeśli kiedyś repozytorium stanie się prywatne, można uwierzytelnić pobieranie przez GitHub CLI.
 
 ## Pliki ustawień
 
