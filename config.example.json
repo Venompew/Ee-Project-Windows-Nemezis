@@ -10,6 +10,10 @@
   "manaF3Enabled": true,
   "manaF3Threshold": 20,
   "manaF3CooldownSeconds": 10,
+  "massEnemyAlertEnabled": true,
+  "massEnemyAlertThreshold": 5,
+  "massEnemyAlertWindowSeconds": 60,
+  "massEnemyAlertCooldownMinutes": 15,
   "gameUrl": "https://minibia.com/play/",
   "loginWaitMinutes": 240
 }
