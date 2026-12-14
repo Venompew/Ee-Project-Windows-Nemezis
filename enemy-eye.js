@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const http = require("node:http");
 const crypto = require("node:crypto");
-const { spawn } = require("node:child_process");
+const { spawn, execFileSync } = require("node:child_process");
 
 const ROOT = __dirname;
 const CONFIG_PATH = path.join(ROOT, "config.json");
@@ -16,6 +16,20 @@ const MONITORS_TEMPLATE_PATH = path.join(ROOT, "monitors.example.json");
 const DISCORD_PATH = path.join(ROOT, "discord.json");
 const DISCORD_TEMPLATE_PATH = path.join(ROOT, "discord.example.json");
 const GUILD_MEMBERS_PATH = path.join(ROOT, "guild-members.json");
+const UPDATE_STATE_PATH = path.join(ROOT, ".enemy-eye-update.json");
+const REPOSITORY = "Venompew/Ee-Project-Windows-Nemezis";
+const UPDATE_BRANCH = "main";
+const UPDATE_FILES = [
+  ".gitignore",
+  "config.example.json",
+  "discord.example.json",
+  "enemy-eye.js",
+  "enemy-list.example.json",
+  "guild-members.json",
+  "monitors.example.json",
+  "README.md",
+  "start-enemy-eye.cmd"
+];
 const SCAN_INTERVAL_MS = 1500;
 const PRESENCE_TTL_MS = 15000;
 
@@ -115,6 +129,86 @@ function pause(ms) {
 
 function expandEnvironment(value) {
   return value.replace(/%([^%]+)%/g, (match, key) => process.env[key] || match);
+}
+
+function githubToken() {
+  const environmentToken = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
+  if (environmentToken) return environmentToken.trim();
+  try {
+    return execFileSync("gh", ["auth", "token", "--hostname", "github.com"], {
+      encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], windowsHide: true
+    }).trim();
+  } catch (_) {
+    return "";
+  }
+}
+
+async function githubApi(url, token) {
+  const response = await fetch(url, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+      "User-Agent": "Enemy-Eye-Updater"
+    },
+    signal: AbortSignal.timeout(15000)
+  });
+  if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status}`);
+  return response.json();
+}
+
+async function updateFromGithub() {
+  const token = githubToken();
+  if (!token) {
+    console.log("Auto-update skipped: install GitHub CLI and sign in with `gh auth login`.");
+    return false;
+  }
+
+  try {
+    const repositoryUrl = `https://api.github.com/repos/${REPOSITORY}`;
+    const latest = await githubApi(`${repositoryUrl}/commits/${UPDATE_BRANCH}`, token);
+    const latestSha = latest.sha;
+    if (!/^[a-f0-9]{40}$/i.test(latestSha || "")) throw new Error("GitHub returned an invalid commit id.");
+
+    let installedSha = "";
+    try { installedSha = JSON.parse(fs.readFileSync(UPDATE_STATE_PATH, "utf8")).commit || ""; } catch (_) {}
+    if (installedSha === latestSha) {
+      console.log(`Enemy Eye is up to date (${latestSha.slice(0, 7)}).`);
+      return false;
+    }
+
+    console.log(`Updating Enemy Eye from ${REPOSITORY} (${latestSha.slice(0, 7)})...`);
+    const pending = [];
+    for (const relativePath of UPDATE_FILES) {
+      const file = await githubApi(`${repositoryUrl}/contents/${encodeURIComponent(relativePath).replace(/%2F/g, "/")}?ref=${latestSha}`, token);
+      if (file.type !== "file" || typeof file.content !== "string") throw new Error(`Could not download ${relativePath}.`);
+      const content = Buffer.from(file.content.replace(/\s/g, ""), "base64");
+      const destination = path.join(ROOT, relativePath);
+      const temporary = `${destination}.enemy-eye-${process.pid}.tmp`;
+      fs.writeFileSync(temporary, content);
+      pending.push({ temporary, destination });
+    }
+
+    for (const file of pending) fs.renameSync(file.temporary, file.destination);
+    fs.writeFileSync(UPDATE_STATE_PATH, `${JSON.stringify({ commit: latestSha }, null, 2)}\n`, "utf8");
+    return true;
+  } catch (error) {
+    console.error(`Auto-update failed: ${error.message}`);
+    return false;
+  }
+}
+
+async function restartUpdatedProgram() {
+  await new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [__filename, ...process.argv.slice(2)], {
+      cwd: ROOT,
+      stdio: "inherit",
+      windowsHide: false
+    });
+    child.once("error", reject);
+    child.once("spawn", resolve);
+  });
+  process.exit(0);
 }
 
 function readJson(filePath, fallback) {
@@ -607,6 +701,7 @@ function formatTime() {
 }
 
 async function run() {
+  if (await updateFromGithub()) await restartUpdatedProgram();
   ensureLocalFiles();
   let config = readConfig();
   let watchedMtimes = watchedConfigFiles().map((filePath) => fs.statSync(filePath).mtimeMs);
