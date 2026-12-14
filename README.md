@@ -16,7 +16,7 @@ Przy każdym starcie program sprawdza gałąź `main` tego publicznego repozytor
 - `config.json` — ustawienia działania i Chrome, takie jak ścieżka do Chrome, port CDP, profil, tryb Low-RAM i interwał anty connection loss. Utworzone z `config.example.json`.
 - `monitors.json` — przypisania postaci do lokalizacji. Każdy wpis ma `playerName` i `locationLabel`. Szablon `monitors.example.json` zawiera dostępne miejsca z pustymi nickami.
 - `discord.json` — webhook Discorda w polu `webhookUrl`. Traktuj ten plik jak hasło.
-- `enemy-list.json` — własne nicki i gildie enemy oraz `statusGuilds`, czyli gildie uprawnione do poleceń prywatnych.
+- `enemy-list.json` — własne nicki i gildie enemy oraz `statusGuilds`, czyli gildie uprawnione do poleceń prywatnych. Członkowie `statusGuilds` są pomijani w alertach. Dodatkowe sojusznicze gildie wpisz w `allyGuilds`; alerty obejmują pozostałe gildie i nicki z `enemyNames`.
 - `guild-members.json` — lista członków obserwowanych gildii; ich nicki są dodawane do enemy. Ten plik jest częścią danych projektu i może być aktualizowany osobno.
 
 Pliki `config.json`, `monitors.json`, `discord.json` i `enemy-list.json` są lokalne i pomijane przez Git. Aktualizacje repozytorium mogą więc zmieniać rdzeń programu i szablony bez nadpisywania Twoich przypisań ani webhooka. Starszy `config.json` zostanie użyty do jednorazowego przeniesienia istniejących przypisań, webhooka i listy enemy przy pierwszym uruchomieniu tej wersji.
