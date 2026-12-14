@@ -338,6 +338,7 @@ function readConfig() {
   config.massEnemyAlertCooldownMinutes = Math.max(1, Number(config.massEnemyAlertCooldownMinutes) || 15);
   config.discordSummaryEnabled = config.discordSummaryEnabled !== false;
   config.discordSummaryIntervalMinutes = Math.max(1, Number(config.discordSummaryIntervalMinutes) || 10);
+  config.alarmRequestTimeoutMinutes = Math.max(1, Number(config.alarmRequestTimeoutMinutes) || 60);
   config.locationLabel = "Kazo North Bless";
   config.playerName = "";
   config.enemyGuilds = config.enemyGuilds && typeof config.enemyGuilds === "object" && !Array.isArray(config.enemyGuilds)
@@ -820,6 +821,7 @@ function gameEvaluationParams(connection,expression){return{expression,returnByV
 async function evaluateGame(connection,expression){let params=gameEvaluationParams(connection,expression),result=await connection.send("Runtime.evaluate",params);if(result.exceptionDetails&&params.contextId){connection.eyeActiveContextId=null;result=await connection.send("Runtime.evaluate",{expression,returnByValue:true});}return result;}
 async function sendPrivateReply(targetId,recipient,message){const connection=connections.get(targetId);if(!connection)throw new Error("No active game connection for the private reply.");const sender=JSON.stringify(recipient);const expression=OPEN_PRIVATE_CHAT.replace("__SENDER__",sender);const opened=await evaluateGame(connection,expression);const openState=opened.result?.value;if(opened.exceptionDetails||!["requested","existing-channel","existing-tab"].includes(openState))throw new Error("Could not request a private chat in the game client ("+(opened.exceptionDetails?"runtime-exception":String(openState||"no-result"))+").");let focused=false;for(let attempt=0;attempt<30;attempt++){const focusExpression=FOCUS_PRIVATE_CHAT.replaceAll("__SENDER__",sender);const result=await evaluateGame(connection,focusExpression);if(!result.exceptionDetails&&result.result?.value===true){focused=true;break;}await pause(150);}if(!focused)throw new Error("Private chat did not become available after opening it.");await connection.send("Input.insertText",{text:message});await connection.send("Input.dispatchKeyEvent",{type:"keyDown",key:"Enter",code:"Enter",windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});await connection.send("Input.dispatchKeyEvent",{type:"keyUp",key:"Enter",code:"Enter",windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});}
 function parseSearchCommand(message){const text=String(message||"").trim();const match=/^search\s+(?:["“]([^"”]+)["”]|(.+))$/i.exec(text);const name=String(match&&(match[1]||match[2])||"").trim().replace(/^["“]|["”]$/g,"").trim();return name&&name.length<=40&&!/[\r\n]/.test(name)?name:null;}
+function parseAlarmCommand(message){const text=String(message||"").trim();if(/^alarm\s+off$/i.test(text))return{off:true};const match=/^alarm\s+(.+)$/i.exec(text);const location=String(match&&match[1]||"").trim();return location&&!/[\r\n]/.test(location)?{off:false,location}:null;}
 const OPEN_DEFAULT_CHAT = `(() => {const chat=${CHAT_MANAGER_JS};const channel=chat&&typeof chat.getChannel==="function"?chat.getChannel("Default"):null;if(channel&&typeof channel.click==="function")channel.click();else{const element=[...document.querySelectorAll(".chat-title")].find(item=>item.textContent.trim()==="Default");if(!element)return false;element.click();}const input=document.getElementById("chat-input");if(!input)return false;input.textContent="";input.focus();return true;})()`;
 async function castExiva(targetId,targetName,playerName){const connection=connections.get(targetId);if(!connection)throw new Error("No active Chrome connection for "+playerName);const opened=await evaluateGame(connection,OPEN_DEFAULT_CHAT);if(opened.exceptionDetails||opened.result?.value!==true)throw new Error("Could not select the Default chat for "+playerName);await connection.send("Input.insertText",{text:'exiva "'+targetName+'"'});const issuedAt=Date.now();await connection.send("Input.dispatchKeyEvent",{type:"keyDown",key:"Enter",code:"Enter",windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});await connection.send("Input.dispatchKeyEvent",{type:"keyUp",key:"Enter",code:"Enter",windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});return issuedAt;}
 function isExivaResult(message,targetName){const text=normalize(message),target=normalize(targetName);return (target&&text.includes(target))||/\b(to the (north|south|east|west)|nearby|far away|on this floor|on a different floor|cannot see|can't see|not online|not found|no permission|not allowed)\b/i.test(String(message||""));}
@@ -858,7 +860,7 @@ async function run() {
   console.log("Local settings files are config.json, monitors.json, discord.json, and enemy-list.json.");
   await ensureChrome(config);
 
-  console.log("Enemy Eye build: 2026-12-14-summary-log-v1");
+  console.log("Enemy Eye build: 2026-12-14-alarm-watch-v1");
   console.log(`Logs: enemy-eye.log · Discord enemy summary: every ${config.discordSummaryIntervalMinutes} minutes when there are sightings.`);
   console.log(config.manaF3Enabled ? `Mana F3 enabled: below ${config.manaF3Threshold}; repeat every ${config.manaF3CooldownSeconds}s while low.` : "Mana F3 disabled.");
   console.log("Log into Minibia in the Enemy Eye Chrome window. Monitoring starts when the game character is loaded.");
@@ -880,6 +882,7 @@ async function run() {
   let lastStatusAt = 0;
   const lastStatusReplyAt = new Map();
   const lastSearchAt = new Map();
+  const alarmRequests = new Map();
   const searchJobs = new Map();
   const recentServerMessages = new Map();
   let lastTargetCount = -1;
@@ -949,6 +952,27 @@ async function run() {
       const nowForStatus=Date.now();
       for(const snapshot of snapshots){for(const incoming of snapshot.privateMessages||[]){
         const authorizedGuild=statusMemberGuild.get(normalize(incoming.name));
+        const alarmCommand=parseAlarmCommand(incoming.message);
+        if(alarmCommand){
+          if(!authorizedGuild){console.log("["+formatTime()+"] Ignored Alarm private message from "+incoming.name+" (not in an authorized status guild).");continue;}
+          if(alarmCommand.off){
+            let cancelled=0;for(const [alarmKey,request] of alarmRequests){if(normalize(request.sender)===normalize(incoming.name)){alarmRequests.delete(alarmKey);cancelled++;}}
+            try{await sendPrivateReply(snapshot.targetId,incoming.name,cancelled?"Alarm cancelled.":"You have no active alarm.");}catch(error){console.error("["+formatTime()+"] Alarm reply to "+incoming.name+" failed: "+error.message);}
+            continue;
+          }
+          const monitor=config.monitors.find(item=>item.playerName&&normalize(item.locationLabel)===normalize(alarmCommand.location));
+          if(!monitor){
+            const available=[...new Set(config.monitors.filter(item=>item.playerName).map(item=>item.locationLabel))];
+            try{await sendPrivateReply(snapshot.targetId,incoming.name,"No monitored character is assigned to "+alarmCommand.location+"."+(available.length?" Available: "+available.join(", "):""));}catch(error){console.error("["+formatTime()+"] Alarm reply to "+incoming.name+" failed: "+error.message);}
+            continue;
+          }
+          const alarmKey=normalize(incoming.name)+"\\u001f"+normalize(monitor.locationLabel);
+          alarmRequests.set(alarmKey,{sender:incoming.name,locationLabel:monitor.locationLabel,replyTargetId:snapshot.targetId,expiresAt:Date.now()+config.alarmRequestTimeoutMinutes*60*1000,seenEnemies:new Map()});
+          console.log("["+formatTime()+"] Alarm set by "+incoming.name+" for "+monitor.locationLabel+" for "+config.alarmRequestTimeoutMinutes+" minutes.");
+          const alarmMinutes=config.alarmRequestTimeoutMinutes,alarmDuration=alarmMinutes%60===0?(alarmMinutes/60)+" hour"+(alarmMinutes===60?"":"s"):alarmMinutes+" minutes";
+          try{await sendPrivateReply(snapshot.targetId,incoming.name,"Alarm Set for "+alarmDuration+" at "+monitor.locationLabel+".");}catch(error){console.error("["+formatTime()+"] Alarm confirmation to "+incoming.name+" failed: "+error.message);}
+          continue;
+        }
         if(normalize(incoming.message)==="status"){
           if(!authorizedGuild){console.log("["+formatTime()+"] Ignored Status private message from "+incoming.name+" (not in an authorized status guild).");continue;}
           const key=normalize(incoming.name)+"\u001f"+normalize(snapshot.playerName),previous=lastStatusReplyAt.get(key)||0;if(nowForStatus-previous<30000)continue;lastStatusReplyAt.set(key,nowForStatus);
@@ -1018,6 +1042,18 @@ async function run() {
       }
 
       const now = Date.now();
+      for(const [alarmKey,request] of alarmRequests){
+        if(now>=request.expiresAt){alarmRequests.delete(alarmKey);console.log("["+formatTime()+"] Alarm expired for "+request.sender+" at "+request.locationLabel+".");continue;}
+        for(const [enemyKey,lastSeenAt] of request.seenEnemies){if(now-lastSeenAt>PRESENCE_TTL_MS)request.seenEnemies.delete(enemyKey);}
+        for(const sighting of currentAlerts.values()){
+          if(normalize(sighting.locationLabel)!==normalize(request.locationLabel)||!sighting.guildName)continue;
+          const enemyKey=normalize(sighting.enemyName),previous=request.seenEnemies.get(enemyKey)||0;
+          request.seenEnemies.set(enemyKey,now);
+          if(now-previous<=PRESENCE_TTL_MS)continue;
+          const message="Watch Out! I have seen "+sighting.enemyName+" from "+sighting.guildName+" at "+request.locationLabel+".";
+          try{await sendPrivateReply(request.replyTargetId,request.sender,message);console.log("["+formatTime()+"] Alarm sent to "+request.sender+": "+message);await pause(150);}catch(error){console.error("["+formatTime()+"] Alarm notification to "+request.sender+" failed: "+error.message);}
+        }
+      }
       for (const [key, record] of presence) {
         if (!currentAlerts.has(key) && now - record.lastSeenAt > PRESENCE_TTL_MS) presence.delete(key);
       }
