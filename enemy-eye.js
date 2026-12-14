@@ -7,6 +7,19 @@ const crypto = require("node:crypto");
 const { spawn, execFileSync } = require("node:child_process");
 
 const ROOT = __dirname;
+const LOG_PATH = path.join(ROOT, "enemy-eye.log");
+for (const method of ["log", "warn", "error"]) {
+  const writeConsole = console[method].bind(console);
+  console[method] = (...args) => {
+    const line = args.map((value) => {
+      if (typeof value === "string") return value;
+      if (value instanceof Error) return value.stack || value.message;
+      try { return JSON.stringify(value); } catch (_) { return String(value); }
+    }).join(" ");
+    try { fs.appendFileSync(LOG_PATH, `${new Date().toISOString()} [${method.toUpperCase()}] ${line}\\n`, "utf8"); } catch (_) {}
+    writeConsole(...args);
+  };
+}
 const CONFIG_PATH = path.join(ROOT, "config.json");
 const TEMPLATE_PATH = path.join(ROOT, "config.example.json");
 const ENEMY_LIST_PATH = path.join(ROOT, "enemy-list.json");
@@ -323,6 +336,8 @@ function readConfig() {
   config.massEnemyAlertThreshold = Math.max(2, Number(config.massEnemyAlertThreshold) || 5);
   config.massEnemyAlertWindowSeconds = Math.max(10, Number(config.massEnemyAlertWindowSeconds) || 60);
   config.massEnemyAlertCooldownMinutes = Math.max(1, Number(config.massEnemyAlertCooldownMinutes) || 15);
+  config.discordSummaryEnabled = config.discordSummaryEnabled !== false;
+  config.discordSummaryIntervalMinutes = Math.max(1, Number(config.discordSummaryIntervalMinutes) || 10);
   config.locationLabel = "Kazo North Bless";
   config.playerName = "";
   config.enemyGuilds = config.enemyGuilds && typeof config.enemyGuilds === "object" && !Array.isArray(config.enemyGuilds)
@@ -843,7 +858,8 @@ async function run() {
   console.log("Local settings files are config.json, monitors.json, discord.json, and enemy-list.json.");
   await ensureChrome(config);
 
-  console.log("Enemy Eye build: 2026-12-14-search-location-reply-v2");
+  console.log("Enemy Eye build: 2026-12-14-summary-log-v1");
+  console.log(`Logs: enemy-eye.log · Discord enemy summary: every ${config.discordSummaryIntervalMinutes} minutes when there are sightings.`);
   console.log(config.manaF3Enabled ? `Mana F3 enabled: below ${config.manaF3Threshold}; repeat every ${config.manaF3CooldownSeconds}s while low.` : "Mana F3 disabled.");
   console.log("Log into Minibia in the Enemy Eye Chrome window. Monitoring starts when the game character is loaded.");
   console.log(`Location: ${config.locationLabel} · Enemy names: ${config.enemyNames.length} · Discord: ${validWebhook(config.discordWebhookUrl) ? "configured" : "not configured"}`);
@@ -855,6 +871,8 @@ async function run() {
 
   const startedAt = Date.now();
   const presence = new Map();
+  const summaryEvents = new Map();
+  let summaryWindowStartedAt = Date.now();
   const massEnemySightings = new Map();
   const lastMassAlertAt = new Map();
   const lastKeepAliveAt = new Map();
@@ -1006,7 +1024,8 @@ async function run() {
 
       for (const [key, sighting] of currentAlerts) {
         let record = presence.get(key);
-        if (!record || now - record.lastSeenAt > PRESENCE_TTL_MS) {
+        const newPresence = !record || now - record.lastSeenAt > PRESENCE_TTL_MS;
+        if (newPresence) {
           record = { lastSeenAt: now, alerted: false, lastAttemptAt: 0, massCounted: false };
         } else {
           record.lastSeenAt = now;
@@ -1019,6 +1038,16 @@ async function run() {
             let locationSightings = massEnemySightings.get(locationKey);
             if (!locationSightings) massEnemySightings.set(locationKey, locationSightings = new Map());
             locationSightings.set(normalize(sighting.enemyName), { enemyName: sighting.enemyName, locationLabel: sighting.locationLabel, at: now });
+          }
+        }
+
+        if (config.discordSummaryEnabled && !record.summaryCounted) {
+          record.summaryCounted = true;
+          const summaryKey = normalize(sighting.locationLabel) + "\\u001f" + normalize(sighting.enemyName);
+          let summary = summaryEvents.get(summaryKey);
+          if (!summary) {
+            summary = { enemyName: sighting.enemyName, guildName: sighting.guildName, locationLabel: sighting.locationLabel, at: now };
+            summaryEvents.set(summaryKey, summary);
           }
         }
 
@@ -1062,6 +1091,34 @@ async function run() {
         }
       }
 
+      const summaryIntervalMs = config.discordSummaryIntervalMinutes * 60 * 1000;
+      if (now - summaryWindowStartedAt >= summaryIntervalMs) {
+        const events = [...summaryEvents.values()].filter((event) => now - event.at <= summaryIntervalMs);
+        if (config.discordSummaryEnabled && events.length && validWebhook(config.discordWebhookUrl)) {
+          const header = `Enemy sightings summary (last ${config.discordSummaryIntervalMinutes} minutes):`;
+          const lines = events.sort((a, b) => a.at - b.at).map((event) =>
+            event.guildName
+              ? `• ${event.locationLabel} — ${event.guildName}: ${event.enemyName}`
+              : `• ${event.locationLabel} — ${event.enemyName}`
+          );
+          let content = header;
+          let included = 0;
+          for (const line of lines) {
+            if ((content + "\\n" + line).length > 1800) break;
+            content += "\\n" + line;
+            included += 1;
+          }
+          if (included < lines.length) content += `\\n…and ${lines.length - included} more sightings.`;
+          try {
+            await postDiscordContent(config, content);
+            console.log(`[${formatTime()}] Discord enemy summary sent: ${events.length} unique sightings.`);
+          } catch (error) {
+            console.error(`[${formatTime()}] Discord enemy summary failed: ${error.message}`);
+          }
+        }
+        summaryEvents.clear();
+        summaryWindowStartedAt = now;
+      }
       if (now - lastStatusAt > 15000 || targets.length !== lastTargetCount) {
         lastStatusAt = now;
         lastTargetCount = targets.length;
