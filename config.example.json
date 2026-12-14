@@ -7,6 +7,9 @@
   "backgroundTabsAtFullSpeed": true,
   "antiConnectionLoss": true,
   "antiConnectionLossIntervalMinutes": 5,
+  "manaF3Enabled": true,
+  "manaF3Threshold": 20,
+  "manaF3CooldownSeconds": 10,
   "gameUrl": "https://minibia.com/play/",
   "loginWaitMinutes": 240
 }
