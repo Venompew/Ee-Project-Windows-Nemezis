@@ -115,6 +115,7 @@ const EXTRACT_SNAPSHOT = `(() => {
   for (const manager of managers) { try { if (manager && manager.packetHandler) packetHandlerFound = true; if (manager && manager.packetHandler) wrapServerMessages(manager.packetHandler); if (wrapHandler(manager && manager.packetHandler)) { hookState = "installed"; break; } } catch (_) {} }
   const readConsoleChannel = (channel) => {
     if (!channel || !Array.isArray(channel.__contents)) return false;
+    globalThis.__enemyEyeConsoleChannel = channel;
     globalThis.__enemyEyeConsoleChannelFound = true;
     const seenEntries = globalThis.__enemyEyeSeenConsoleEntries || (globalThis.__enemyEyeSeenConsoleEntries = new WeakSet());
     for (const entry of channel.__contents) {
@@ -132,7 +133,9 @@ const EXTRACT_SNAPSHOT = `(() => {
     if (directChatManager) wrapConsoleMessages(directChatManager);
     if (directChatManager && typeof directChatManager.getChannel === "function") readConsoleChannel(directChatManager.getChannel("Console"));
   } catch (_) {}
-  const shouldSearch = (!globalThis.__enemyEyePrivateHookInstalled || !globalThis.__enemyEyeConsoleHookInstalled || !globalThis.__enemyEyeConsoleChannelFound) && Date.now() - (globalThis.__enemyEyeLastHookScanAt || 0) >= 5000;
+  try { if (globalThis.__enemyEyeConsoleChannel) readConsoleChannel(globalThis.__enemyEyeConsoleChannel); } catch (_) {}
+  const hookScanDue = Date.now() - (globalThis.__enemyEyeLastHookScanAt || 0) >= 5000;
+  const shouldSearch = ((!globalThis.__enemyEyePrivateHookInstalled || !globalThis.__enemyEyeConsoleHookInstalled || !globalThis.__enemyEyeConsoleChannelFound) || Date.now() - (globalThis.__enemyEyeLastHookScanAt || 0) >= 30000) && hookScanDue;
   if (shouldSearch) globalThis.__enemyEyeLastHookScanAt = Date.now();
   if (!globalThis.__enemyEyePrivateHookInstalled && !shouldSearch) hookState = globalThis.__enemyEyePrivateHookState || "searching";
   const pending = shouldSearch ? [ {value:client,depth:0} ] : []; let cursor=0; const seen=new WeakSet(); let inspected=0;
