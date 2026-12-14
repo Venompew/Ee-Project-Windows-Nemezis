@@ -122,7 +122,7 @@ const EXTRACT_SNAPSHOT = `(() => {
       if (!entry || typeof entry !== "object" || seenEntries.has(entry)) continue;
       seenEntries.add(entry);
       if (typeof entry.message !== "string") continue;
-      const at = entry.__time instanceof Date ? entry.__time.getTime() : Date.now();
+      const at = entry.__time && typeof entry.__time.getTime === "function" ? Number(entry.__time.getTime()) : Date.now();
       if (serverQueue.length < 100) serverQueue.push({ message: entry.message, at });
     }
   } catch (_) {}
