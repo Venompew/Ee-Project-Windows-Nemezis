@@ -16,7 +16,7 @@ for (const method of ["log", "warn", "error"]) {
       if (value instanceof Error) return value.stack || value.message;
       try { return JSON.stringify(value); } catch (_) { return String(value); }
     }).join(" ");
-    try { fs.appendFileSync(LOG_PATH, `${new Date().toISOString()} [${method.toUpperCase()}] ${line}\\n`, "utf8"); } catch (_) {}
+    try { fs.appendFileSync(LOG_PATH, `${new Date().toISOString()} [${method.toUpperCase()}] ${line}\n`, "utf8"); } catch (_) {}
     writeConsole(...args);
   };
 }
@@ -1043,7 +1043,7 @@ async function run() {
 
         if (config.discordSummaryEnabled && !record.summaryCounted) {
           record.summaryCounted = true;
-          const summaryKey = normalize(sighting.locationLabel) + "\\u001f" + normalize(sighting.enemyName);
+          const summaryKey = normalize(sighting.locationLabel) + "\u001f" + normalize(sighting.enemyName);
           let summary = summaryEvents.get(summaryKey);
           if (!summary) {
             summary = { enemyName: sighting.enemyName, guildName: sighting.guildName, locationLabel: sighting.locationLabel, at: now };
@@ -1104,11 +1104,11 @@ async function run() {
           let content = header;
           let included = 0;
           for (const line of lines) {
-            if ((content + "\\n" + line).length > 1800) break;
-            content += "\\n" + line;
+            if ((content + "\n" + line).length > 1800) break;
+            content += "\n" + line;
             included += 1;
           }
-          if (included < lines.length) content += `\\n…and ${lines.length - included} more sightings.`;
+          if (included < lines.length) content += `\n…and ${lines.length - included} more sightings.`;
           try {
             await postDiscordContent(config, content);
             console.log(`[${formatTime()}] Discord enemy summary sent: ${events.length} unique sightings.`);
