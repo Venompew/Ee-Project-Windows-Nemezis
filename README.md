@@ -30,5 +30,7 @@ Pliki `config.json`, `monitors.json`, `discord.json` i `enemy-list.json` są lok
 - Prywatne `Search "Player name"` uruchamia Exiva dla zalogowanych postaci i zwraca odpowiedzi serwera. Dostęp do poleceń kontroluje `statusGuilds`.
 - Opcjonalny sygnał ruchu co najmniej co 5 minut można włączyć w `config.json`.
 - Alert masowego ruchu gildii enemy wysyła `@everyone`, gdy co najmniej 5 unikalnych członków gildii pojawi się w tej samej lokalizacji w ciągu 60 sekund. Próg, okno i 15-minutowy cooldown można zmienić w `config.json`.
+- Co 10 minut Discord dostaje podsumowanie unikalnych enemy wykrytych w tym okresie; puste podsumowania są pomijane. Odstęp można zmienić przez `discordSummaryIntervalMinutes`, a funkcję wyłączyć przez `discordSummaryEnabled: false`.
+- Pełne logi konsoli są dopisywane po każdym uruchomieniu do `enemy-eye.log` obok programu. Plik jest lokalny i nie trafia do repozytorium.
 
 Zmiana ustawień Chrome zadziała po zamknięciu profilu Enemy Eye i ponownym uruchomieniu programu.
