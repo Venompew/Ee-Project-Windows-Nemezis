@@ -144,13 +144,14 @@ function githubToken() {
 }
 
 async function githubApi(url, token) {
+  const headers = {
+    Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
+    "User-Agent": "Enemy-Eye-Updater"
+  };
+  if (token) headers.Authorization = `Bearer ${token}`;
   const response = await fetch(url, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: "application/vnd.github+json",
-      "X-GitHub-Api-Version": "2022-11-28",
-      "User-Agent": "Enemy-Eye-Updater"
-    },
+    headers,
     signal: AbortSignal.timeout(15000)
   });
   if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status}`);
@@ -159,11 +160,6 @@ async function githubApi(url, token) {
 
 async function updateFromGithub() {
   const token = githubToken();
-  if (!token) {
-    console.log("Auto-update skipped: install GitHub CLI and sign in with `gh auth login`.");
-    return false;
-  }
-
   try {
     const repositoryUrl = `https://api.github.com/repos/${REPOSITORY}`;
     const latest = await githubApi(`${repositoryUrl}/commits/${UPDATE_BRANCH}`, token);
