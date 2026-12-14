@@ -309,6 +309,10 @@ function readConfig() {
   config.manaF3Enabled = config.manaF3Enabled !== false;
   config.manaF3Threshold = Math.max(0, Number(config.manaF3Threshold) || 20);
   config.manaF3CooldownSeconds = Math.max(1, Number(config.manaF3CooldownSeconds) || 10);
+  config.massEnemyAlertEnabled = config.massEnemyAlertEnabled !== false;
+  config.massEnemyAlertThreshold = Math.max(2, Number(config.massEnemyAlertThreshold) || 5);
+  config.massEnemyAlertWindowSeconds = Math.max(10, Number(config.massEnemyAlertWindowSeconds) || 60);
+  config.massEnemyAlertCooldownMinutes = Math.max(1, Number(config.massEnemyAlertCooldownMinutes) || 15);
   config.locationLabel = "Kazo North Bless";
   config.playerName = "";
   config.enemyGuilds = config.enemyGuilds && typeof config.enemyGuilds === "object" && !Array.isArray(config.enemyGuilds)
@@ -358,7 +362,7 @@ function validWebhook(value) {
   }
 }
 
-async function postDiscord(config, playerName, guildName = "") {
+async function postDiscordContent(config, content, allowEveryone = false) {
   if (!validWebhook(config.discordWebhookUrl)) {
     throw new Error("Discord webhook is not configured or is invalid.");
   }
@@ -366,13 +370,18 @@ async function postDiscord(config, playerName, guildName = "") {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      content: guildName
-        ? `Gildia: ${guildName} | Gracz: ${playerName} | Lokalizacja: ${config.locationLabel}`
-        : `Player ${playerName} is near ${config.locationLabel}`,
-      allowed_mentions: { parse: [] }
+      content,
+      allowed_mentions: { parse: allowEveryone ? ["everyone"] : [] }
     })
   });
   if (!response.ok) throw new Error(`Discord returned HTTP ${response.status}.`);
+}
+
+async function postDiscord(config, playerName, guildName = "") {
+  const content = guildName
+    ? `Gildia: ${guildName} | Gracz: ${playerName} | Lokalizacja: ${config.locationLabel}`
+    : `Player ${playerName} is near ${config.locationLabel}`;
+  return postDiscordContent(config, content);
 }
 
 async function fetchJson(url) {
@@ -824,7 +833,7 @@ async function run() {
   console.log("Local settings files are config.json, monitors.json, discord.json, and enemy-list.json.");
   await ensureChrome(config);
 
-  console.log("Enemy Eye build: 2026-12-14-console-channel-read-v1");
+  console.log("Enemy Eye build: 2026-12-14-mass-enemy-alert-v1");
   console.log(config.manaF3Enabled ? `Mana F3 enabled: below ${config.manaF3Threshold}; repeat every ${config.manaF3CooldownSeconds}s while low.` : "Mana F3 disabled.");
   console.log("Log into Minibia in the Enemy Eye Chrome window. Monitoring starts when the game character is loaded.");
   console.log(`Location: ${config.locationLabel} · Enemy names: ${config.enemyNames.length} · Discord: ${validWebhook(config.discordWebhookUrl) ? "configured" : "not configured"}`);
@@ -836,6 +845,8 @@ async function run() {
 
   const startedAt = Date.now();
   const presence = new Map();
+  const massEnemySightings = new Map();
+  const lastMassAlertAt = new Map();
   const lastKeepAliveAt = new Map();
   const lastManaF3At = new Map();
   let lastStatusAt = 0;
@@ -986,9 +997,19 @@ async function run() {
       for (const [key, sighting] of currentAlerts) {
         let record = presence.get(key);
         if (!record || now - record.lastSeenAt > PRESENCE_TTL_MS) {
-          record = { lastSeenAt: now, alerted: false, lastAttemptAt: 0 };
+          record = { lastSeenAt: now, alerted: false, lastAttemptAt: 0, massCounted: false };
         } else {
           record.lastSeenAt = now;
+        }
+
+        if (!record.massCounted) {
+          record.massCounted = true;
+          if (sighting.guildName) {
+            const locationKey = normalize(sighting.locationLabel);
+            let locationSightings = massEnemySightings.get(locationKey);
+            if (!locationSightings) massEnemySightings.set(locationKey, locationSightings = new Map());
+            locationSightings.set(normalize(sighting.enemyName), { enemyName: sighting.enemyName, locationLabel: sighting.locationLabel, at: now });
+          }
         }
 
         if (!record.alerted && now - record.lastAttemptAt >= 5000) {
@@ -1006,6 +1027,29 @@ async function run() {
           }
         }
         presence.set(key, record);
+      }
+
+      if (config.massEnemyAlertEnabled && validWebhook(config.discordWebhookUrl)) {
+        const massWindowMs = config.massEnemyAlertWindowSeconds * 1000;
+        const massCooldownMs = config.massEnemyAlertCooldownMinutes * 60 * 1000;
+        for (const [locationKey, locationSightings] of massEnemySightings) {
+          for (const [enemyKey, entry] of locationSightings) {
+            if (now - entry.at > massWindowMs) locationSightings.delete(enemyKey);
+          }
+          if (locationSightings.size < config.massEnemyAlertThreshold) continue;
+          const previousAlertAt = lastMassAlertAt.get(locationKey) || 0;
+          if (now - previousAlertAt < massCooldownMs) continue;
+          const locationLabel = locationSightings.values().next().value.locationLabel;
+          const count = locationSightings.size;
+          try {
+            await postDiscordContent(config, `@everyone Watch Out Massive Enemy Movment at ${locationLabel}!!!`, true);
+            lastMassAlertAt.set(locationKey, now);
+            locationSightings.clear();
+            console.log(`[${formatTime()}] MASS ENEMY ALERT: ${count} enemy guild members at ${locationLabel}.`);
+          } catch (error) {
+            console.error(`[${formatTime()}] Massive enemy Discord alert failed: ${error.message}`);
+          }
+        }
       }
 
       if (now - lastStatusAt > 15000 || targets.length !== lastTargetCount) {
