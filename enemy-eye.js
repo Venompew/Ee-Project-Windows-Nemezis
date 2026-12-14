@@ -139,7 +139,8 @@ const EXTRACT_SNAPSHOT = `(() => {
   if(!client.player)return{state:"waiting",playerName:"",players:[],privateMessages,privateMessageHookState:hookState,privateMessageHookDiagnostic:hookDiagnostic,diagnostic:"world found; player not initialized"};
   const playerType=constants&&constants.TYPES&&Number.isFinite(constants.TYPES.PLAYER)?constants.TYPES.PLAYER:0,selfId=client.player.id,players=[],creatures=client.world.activeCreatures||{};
   for(const creature of Object.values(creatures)){if(!creature||creature.type!==playerType)continue;if(selfId!==undefined&&String(creature.id)===String(selfId))continue;if(typeof creature.name==="string"&&creature.name.trim())players.push(creature.name.trim());}
-  return{state:"ready",playerName:String(client.player.name||""),players:[...new Set(players)],privateMessages,serverMessages,privateMessageHookState:hookState,privateMessageHookDiagnostic:hookDiagnostic};
+  const playerState=client.player.state||{},mana=Number(playerState.mana),maxMana=Number(playerState.maxMana);
+  return{state:"ready",playerName:String(client.player.name||""),mana:Number.isFinite(mana)?mana:null,maxMana:Number.isFinite(maxMana)?maxMana:null,players:[...new Set(players)],privateMessages,serverMessages,privateMessageHookState:hookState,privateMessageHookDiagnostic:hookDiagnostic};
 })()`
 
 function pause(ms) {
@@ -292,6 +293,9 @@ function readConfig() {
   config.backgroundTabsAtFullSpeed = config.backgroundTabsAtFullSpeed !== false;
   config.antiConnectionLoss = config.antiConnectionLoss !== false;
   config.antiConnectionLossIntervalMinutes = Math.max(5, Number(config.antiConnectionLossIntervalMinutes) || 5);
+  config.manaF3Enabled = config.manaF3Enabled !== false;
+  config.manaF3Threshold = Math.max(0, Number(config.manaF3Threshold) || 20);
+  config.manaF3CooldownSeconds = Math.max(1, Number(config.manaF3CooldownSeconds) || 10);
   config.locationLabel = "Kazo North Bless";
   config.playerName = "";
   config.enemyGuilds = config.enemyGuilds && typeof config.enemyGuilds === "object" && !Array.isArray(config.enemyGuilds)
@@ -647,6 +651,14 @@ async function turnCharacterInPlace(targetId, directionIndex) {
   await connection.send("Input.dispatchKeyEvent", { ...keyEvent, type: "keyUp" });
 }
 
+async function pressF3(targetId) {
+  const connection = connections.get(targetId);
+  if (!connection) throw new Error("No active Chrome connection for this game tab.");
+  const event = { key: "F3", code: "F3", windowsVirtualKeyCode: 114, nativeVirtualKeyCode: 114 };
+  await connection.send("Input.dispatchKeyEvent", { ...event, type: "keyDown" });
+  await connection.send("Input.dispatchKeyEvent", { ...event, type: "keyUp" });
+}
+
 async function getSnapshot(target) {
   let connection = connections.get(target.id);
   if (connection && connection.url !== target.webSocketDebuggerUrl) {
@@ -799,7 +811,8 @@ async function run() {
   console.log("Local settings files are config.json, monitors.json, discord.json, and enemy-list.json.");
   await ensureChrome(config);
 
-  console.log("Enemy Eye build: 2026-12-14-console-capture-v2");
+  console.log("Enemy Eye build: 2026-12-14-mana-f3-v1");
+  console.log(config.manaF3Enabled ? `Mana F3 enabled: below ${config.manaF3Threshold}; repeat every ${config.manaF3CooldownSeconds}s while low.` : "Mana F3 disabled.");
   console.log("Log into Minibia in the Enemy Eye Chrome window. Monitoring starts when the game character is loaded.");
   console.log(`Location: ${config.locationLabel} · Enemy names: ${config.enemyNames.length} · Discord: ${validWebhook(config.discordWebhookUrl) ? "configured" : "not configured"}`);
   console.log(`Chrome options for next launch: ${config.lowRamMode ? "Low-RAM" : "standard"}; background drawing: ${config.keepGameDrawingInBackground ? "on" : "off"}; background tabs at full speed: ${config.backgroundTabsAtFullSpeed ? "on" : "off"}.`);
@@ -811,6 +824,7 @@ async function run() {
   const startedAt = Date.now();
   const presence = new Map();
   const lastKeepAliveAt = new Map();
+  const lastManaF3At = new Map();
   let lastStatusAt = 0;
   const lastStatusReplyAt = new Map();
   const lastSearchAt = new Map();
@@ -836,6 +850,23 @@ async function run() {
           if (snapshot) snapshots.push({ ...snapshot, targetId: target.id, targetTitle: target.title });
         } catch (_) {
           // A target may briefly lose its execution context during a game reload.
+        }
+      }
+
+      if (config.manaF3Enabled) {
+        const manaNow = Date.now();
+        for (const snapshot of snapshots) {
+          if (snapshot.state !== "ready" || !Number.isFinite(snapshot.mana)) continue;
+          if (snapshot.mana >= config.manaF3Threshold) { lastManaF3At.delete(snapshot.targetId); continue; }
+          const previousUse = lastManaF3At.get(snapshot.targetId) || 0;
+          if (manaNow - previousUse < config.manaF3CooldownSeconds * 1000) continue;
+          lastManaF3At.set(snapshot.targetId, manaNow);
+          try {
+            await pressF3(snapshot.targetId);
+            console.log(`[${formatTime()}] Mana ${snapshot.mana} below ${config.manaF3Threshold}: pressed F3 for ${snapshot.playerName}.`);
+          } catch (error) {
+            console.error(`[${formatTime()}] F3 failed for ${snapshot.playerName}: ${error.message}`);
+          }
         }
       }
 
