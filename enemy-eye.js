@@ -804,6 +804,18 @@ const OPEN_PRIVATE_CHAT = `(() => {
   try{if(typeof channels.iNJfNbdoaBn==="function"){channels.iNJfNbdoaBn(sender);return "requested";}}catch(_){return "open-method-threw";}
   try{const channel=typeof channels.getChannel==="function"?channels.getChannel(sender):null;if(channel&&typeof channel.click==="function"){channel.click();return "existing-channel";}}catch(_){}
   try{const element=[...document.querySelectorAll(".chat-title")].find(item=>item.textContent.trim()===sender);if(element){element.click();return "existing-tab";}}catch(_){}
+  try{
+    const messages=[...document.querySelectorAll(".chat-message[name]")];
+    const message=[...messages].reverse().find(item=>item.getAttribute("name").trim().toLowerCase()===sender.trim().toLowerCase());
+    if(message){
+      const rect=message.getBoundingClientRect(),clientX=Math.round(rect.left+Math.min(12,rect.width/2)),clientY=Math.round(rect.top+Math.min(8,rect.height/2));
+      const options={bubbles:true,cancelable:true,button:2,buttons:2,clientX,clientY,view:window};
+      message.dispatchEvent(new MouseEvent("mousedown",options));
+      message.dispatchEvent(new MouseEvent("contextmenu",options));
+      const action=document.querySelector('#chat-entry-menu button[action="message"], #chat-entry-menu button[action="whisper"]');
+      if(action){action.click();return "requested-by-context-menu";}
+    }
+  }catch(_){}
   return "open-method-missing";
 })()`;
 const FOCUS_PRIVATE_CHAT = `(() => {
@@ -820,7 +832,7 @@ const FOCUS_PRIVATE_CHAT = `(() => {
 })()`;
 function gameEvaluationParams(connection,expression){return{expression,returnByValue:true,...(connection.eyeActiveContextId?{contextId:connection.eyeActiveContextId}:{})};}
 async function evaluateGame(connection,expression){let params=gameEvaluationParams(connection,expression),result=await connection.send("Runtime.evaluate",params);if(result.exceptionDetails&&params.contextId){connection.eyeActiveContextId=null;result=await connection.send("Runtime.evaluate",{expression,returnByValue:true});}return result;}
-async function sendPrivateReply(targetId,recipient,message){const connection=connections.get(targetId);if(!connection)throw new Error("No active game connection for the private reply.");const sender=JSON.stringify(recipient);const expression=OPEN_PRIVATE_CHAT.replace("__SENDER__",sender);const opened=await evaluateGame(connection,expression);const openState=opened.result?.value;if(opened.exceptionDetails||!["requested","existing-channel","existing-tab"].includes(openState))throw new Error("Could not request a private chat in the game client ("+(opened.exceptionDetails?"runtime-exception":String(openState||"no-result"))+").");let focused=false;for(let attempt=0;attempt<30;attempt++){const focusExpression=FOCUS_PRIVATE_CHAT.replaceAll("__SENDER__",sender);const result=await evaluateGame(connection,focusExpression);if(!result.exceptionDetails&&result.result?.value===true){focused=true;break;}await pause(150);}if(!focused)throw new Error("Private chat did not become available after opening it.");await connection.send("Input.insertText",{text:message});await connection.send("Input.dispatchKeyEvent",{type:"keyDown",key:"Enter",code:"Enter",windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});await connection.send("Input.dispatchKeyEvent",{type:"keyUp",key:"Enter",code:"Enter",windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});}
+async function sendPrivateReply(targetId,recipient,message){const connection=connections.get(targetId);if(!connection)throw new Error("No active game connection for the private reply.");const sender=JSON.stringify(recipient);const expression=OPEN_PRIVATE_CHAT.replace("__SENDER__",sender);const opened=await evaluateGame(connection,expression);const openState=opened.result?.value;if(opened.exceptionDetails||!["requested","existing-channel","existing-tab","requested-by-context-menu"].includes(openState))throw new Error("Could not request a private chat in the game client ("+(opened.exceptionDetails?"runtime-exception":String(openState||"no-result"))+").");let focused=false;for(let attempt=0;attempt<30;attempt++){const focusExpression=FOCUS_PRIVATE_CHAT.replaceAll("__SENDER__",sender);const result=await evaluateGame(connection,focusExpression);if(!result.exceptionDetails&&result.result?.value===true){focused=true;break;}await pause(150);}if(!focused)throw new Error("Private chat did not become available after opening it.");await connection.send("Input.insertText",{text:message});await connection.send("Input.dispatchKeyEvent",{type:"keyDown",key:"Enter",code:"Enter",windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});await connection.send("Input.dispatchKeyEvent",{type:"keyUp",key:"Enter",code:"Enter",windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});}
 function parseSearchCommand(message){const text=String(message||"").trim();const match=/^search\s+(?:["“]([^"”]+)["”]|(.+))$/i.exec(text);const name=String(match&&(match[1]||match[2])||"").trim().replace(/^["“]|["”]$/g,"").trim();return name&&name.length<=40&&!/[\r\n]/.test(name)?name:null;}
 function parseAlarmCommand(message){const text=String(message||"").trim();if(/^alarm\s+off$/i.test(text))return{off:true};const match=/^alarm\s+(.+)$/i.exec(text);const location=String(match&&match[1]||"").trim();return location&&!/[\r\n]/.test(location)?{off:false,location}:null;}
 const OPEN_DEFAULT_CHAT = `(() => {const chat=${CHAT_MANAGER_JS};const channel=chat&&typeof chat.getChannel==="function"?chat.getChannel("Default"):null;if(channel&&typeof channel.click==="function")channel.click();else{const element=[...document.querySelectorAll(".chat-title")].find(item=>item.textContent.trim()==="Default");if(!element)return false;element.click();}const input=document.getElementById("chat-input");if(!input)return false;input.textContent="";input.focus();return true;})()`;
@@ -861,7 +873,7 @@ async function run() {
   console.log("Local settings files are config.json, monitors.json, discord.json, and enemy-list.json.");
   await ensureChrome(config);
 
-  console.log("Enemy Eye build: 2026-12-14-alarm-chat-open-v2");
+  console.log("Enemy Eye build: 2026-12-14-private-chat-default-menu-v1");
   console.log(`Logs: enemy-eye.log · Discord enemy summary: every ${config.discordSummaryIntervalMinutes} minutes when there are sightings.`);
   console.log(config.manaF3Enabled ? `Mana F3 enabled: below ${config.manaF3Threshold}; repeat every ${config.manaF3CooldownSeconds}s while low.` : "Mana F3 disabled.");
   console.log("Log into Minibia in the Enemy Eye Chrome window. Monitoring starts when the game character is loaded.");
