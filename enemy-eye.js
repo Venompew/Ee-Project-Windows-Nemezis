@@ -625,6 +625,7 @@ async function getSnapshot(target) {
   }
   if (!connection) {
     connection = new CdpConnection(target.webSocketDebuggerUrl); connection.eyeFrameContexts = new Map();
+    connection.eyeActiveContextId = null;
     connections.set(target.id, connection); await connection.send("Runtime.enable"); await connection.send("Page.enable");
   }
   const evaluate = async (contextId) => {
@@ -632,8 +633,13 @@ async function getSnapshot(target) {
       expression: EXTRACT_SNAPSHOT, returnByValue: true, awaitPromise: true,
       ...(contextId ? { contextId } : {})
     });
-    if (response.exceptionDetails) return null;
-    return response.result && response.result.value;
+    if (response.exceptionDetails) {
+      if (connection.eyeActiveContextId === contextId) connection.eyeActiveContextId = null;
+      return null;
+    }
+    const value = response.result && response.result.value;
+    if (value && value.state === "ready") connection.eyeActiveContextId = contextId || null;
+    return value;
   };
   let snapshot = await evaluate();
   if (snapshot && snapshot.state === "ready") return snapshot;
@@ -690,10 +696,12 @@ const FOCUS_PRIVATE_CHAT = `(() => {
     return document.activeElement===input;
   }catch(_){return false;}
 })()`;
-async function sendPrivateReply(targetId,recipient,message){const connection=connections.get(targetId);if(!connection)throw new Error("No active game connection for the private reply.");const sender=JSON.stringify(recipient);const expression=OPEN_PRIVATE_CHAT.replace("__SENDER__",sender);const opened=await connection.send("Runtime.evaluate",{expression,returnByValue:true});if(opened.exceptionDetails||opened.result?.value!==true)throw new Error("Could not request a private chat in the game client.");let focused=false;for(let attempt=0;attempt<30;attempt++){const focusExpression=FOCUS_PRIVATE_CHAT.replaceAll("__SENDER__",sender);const result=await connection.send("Runtime.evaluate",{expression:focusExpression,returnByValue:true});if(!result.exceptionDetails&&result.result?.value===true){focused=true;break;}await pause(150);}if(!focused)throw new Error("Private chat did not become available after opening it.");await connection.send("Input.insertText",{text:message});await connection.send("Input.dispatchKeyEvent",{type:"keyDown",key:"Enter",code:"Enter",windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});await connection.send("Input.dispatchKeyEvent",{type:"keyUp",key:"Enter",code:"Enter",windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});}
+function gameEvaluationParams(connection,expression){return{expression,returnByValue:true,...(connection.eyeActiveContextId?{contextId:connection.eyeActiveContextId}:{})};}
+async function evaluateGame(connection,expression){let params=gameEvaluationParams(connection,expression),result=await connection.send("Runtime.evaluate",params);if(result.exceptionDetails&&params.contextId){connection.eyeActiveContextId=null;result=await connection.send("Runtime.evaluate",{expression,returnByValue:true});}return result;}
+async function sendPrivateReply(targetId,recipient,message){const connection=connections.get(targetId);if(!connection)throw new Error("No active game connection for the private reply.");const sender=JSON.stringify(recipient);const expression=OPEN_PRIVATE_CHAT.replace("__SENDER__",sender);const opened=await evaluateGame(connection,expression);if(opened.exceptionDetails||opened.result?.value!==true)throw new Error("Could not request a private chat in the game client.");let focused=false;for(let attempt=0;attempt<30;attempt++){const focusExpression=FOCUS_PRIVATE_CHAT.replaceAll("__SENDER__",sender);const result=await evaluateGame(connection,focusExpression);if(!result.exceptionDetails&&result.result?.value===true){focused=true;break;}await pause(150);}if(!focused)throw new Error("Private chat did not become available after opening it.");await connection.send("Input.insertText",{text:message});await connection.send("Input.dispatchKeyEvent",{type:"keyDown",key:"Enter",code:"Enter",windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});await connection.send("Input.dispatchKeyEvent",{type:"keyUp",key:"Enter",code:"Enter",windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});}
 function parseSearchCommand(message){const text=String(message||"").trim();const match=/^search\s+(?:["“]([^"”]+)["”]|(.+))$/i.exec(text);const name=String(match&&(match[1]||match[2])||"").trim().replace(/^["“]|["”]$/g,"").trim();return name&&name.length<=40&&!/[\r\n]/.test(name)?name:null;}
 const OPEN_DEFAULT_CHAT = `(() => {const client=globalThis.TOWGeaQbX||globalThis.HdgOflWLmsR;const chat=client&&client.zDCMyQpIigq&&client.zDCMyQpIigq.uMZoNlzMv;const channel=chat&&typeof chat.getChannel==="function"?chat.getChannel("Default"):null;if(channel&&typeof channel.click==="function")channel.click();else{const element=[...document.querySelectorAll(".chat-title")].find(item=>item.textContent.trim()==="Default");if(!element)return false;element.click();}const input=document.getElementById("chat-input");if(!input)return false;input.textContent="";input.focus();return true;})()`;
-async function castExiva(targetId,targetName,playerName){const connection=connections.get(targetId);if(!connection)throw new Error("No active Chrome connection for "+playerName);const opened=await connection.send("Runtime.evaluate",{expression:OPEN_DEFAULT_CHAT,returnByValue:true});if(opened.exceptionDetails||opened.result?.value!==true)throw new Error("Could not select the Default chat for "+playerName);await connection.send("Input.insertText",{text:'exiva "'+targetName+'"'});const issuedAt=Date.now();await connection.send("Input.dispatchKeyEvent",{type:"keyDown",key:"Enter",code:"Enter",windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});await connection.send("Input.dispatchKeyEvent",{type:"keyUp",key:"Enter",code:"Enter",windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});return issuedAt;}
+async function castExiva(targetId,targetName,playerName){const connection=connections.get(targetId);if(!connection)throw new Error("No active Chrome connection for "+playerName);const opened=await evaluateGame(connection,OPEN_DEFAULT_CHAT);if(opened.exceptionDetails||opened.result?.value!==true)throw new Error("Could not select the Default chat for "+playerName);await connection.send("Input.insertText",{text:'exiva "'+targetName+'"'});const issuedAt=Date.now();await connection.send("Input.dispatchKeyEvent",{type:"keyDown",key:"Enter",code:"Enter",windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});await connection.send("Input.dispatchKeyEvent",{type:"keyUp",key:"Enter",code:"Enter",windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});return issuedAt;}
 function isExivaResult(message,targetName){const text=normalize(message),target=normalize(targetName);return (target&&text.includes(target))||/\b(to the (north|south|east|west)|nearby|far away|on this floor|on a different floor|cannot see|can't see|not online|not found|no permission|not allowed)\b/i.test(String(message||""));}
 function searchReplyParts(job){const lines=job.results.map(result=>job.targetName+" — "+result.playerName+": "+(result.message||result.error||"no Exiva result received (possibly unavailable or permission restricted)"));if(!lines.length)lines.push(job.targetName+": no logged characters available");const parts=[];let current="";for(const line of lines){const next=current?current+" | "+line:line;if(next.length>175&&current){parts.push(current);current=line;}else current=next;}if(current)parts.push(current);return parts;}
 function statusMessages(config,snapshots){const online=new Map(snapshots.filter(s=>s.state==="ready"&&s.playerName).map(s=>[normalize(s.playerName),s.playerName]));const lines=["Enemy Eye status: monitor running","Discord: "+(validWebhook(config.discordWebhookUrl)?"OK":"not configured")];for(const monitor of config.monitors){if(!monitor.playerName){lines.push(monitor.locationLabel+": no character assigned");continue;}const present=online.get(normalize(monitor.playerName));lines.push(monitor.locationLabel+": "+(present?present+" online":monitor.playerName+" not detected"));}if(!config.monitors.length)lines.push("No monitoring locations configured.");const result=[];let current="";for(const line of lines){const next=current?current+" | "+line:line;if(next.length>180&&current){result.push(current);current=line;}else current=next;}if(current)result.push(current);return result;}
@@ -730,7 +738,7 @@ async function run() {
   console.log("Local settings files are config.json, monitors.json, discord.json, and enemy-list.json.");
   await ensureChrome(config);
 
-  console.log("Enemy Eye build: 2026-12-14-private-chat-open-v1");
+  console.log("Enemy Eye build: 2026-12-14-game-frame-context-v1");
   console.log("Log into Minibia in the Enemy Eye Chrome window. Monitoring starts when the game character is loaded.");
   console.log(`Location: ${config.locationLabel} · Enemy names: ${config.enemyNames.length} · Discord: ${validWebhook(config.discordWebhookUrl) ? "configured" : "not configured"}`);
   console.log(`Chrome options for next launch: ${config.lowRamMode ? "Low-RAM" : "standard"}; background drawing: ${config.keepGameDrawingInBackground ? "on" : "off"}; background tabs at full speed: ${config.backgroundTabsAtFullSpeed ? "on" : "off"}.`);
