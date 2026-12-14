@@ -16,6 +16,7 @@
   "massEnemyAlertCooldownMinutes": 15,
   "discordSummaryEnabled": true,
   "discordSummaryIntervalMinutes": 10,
+  "alarmRequestTimeoutMinutes": 60,
   "gameUrl": "https://minibia.com/play/",
   "loginWaitMinutes": 240
 }
