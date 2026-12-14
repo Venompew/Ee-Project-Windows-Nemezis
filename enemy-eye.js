@@ -93,9 +93,26 @@ const EXTRACT_SNAPSHOT = `(() => {
     wrapped.__enemyEyeServerWrapped = true;
     try { owner.handleServerMessage = wrapped; } catch (_) {}
   };
+  const wrapConsoleMessages = (owner) => {
+    if (!owner) return;
+    let handler; try { handler = owner.addConsoleMessage; } catch (_) { return; }
+    if (typeof handler !== "function" || handler.__enemyEyeConsoleWrapped) return;
+    const wrapped = function(message, ...rest) {
+      try {
+        if (typeof message === "string" && serverQueue.length < 100) {
+          const previous = serverQueue[serverQueue.length - 1];
+          if (!previous || previous.message !== message || Date.now() - previous.at > 25) serverQueue.push({message, at: Date.now()});
+        }
+      } catch (_) {}
+      return handler.call(this, message, ...rest);
+    };
+    wrapped.__enemyEyeConsoleWrapped = true;
+    try { owner.addConsoleMessage = wrapped; } catch (_) {}
+  };
   const managers = [client && client.xFvdLuRunrrx, client && client.kvOKIifhynZS];
   let managerFound = managers.some(Boolean), packetHandlerFound = false;
   for (const manager of managers) { try { if (manager && manager.packetHandler) packetHandlerFound = true; if (manager && manager.packetHandler) wrapServerMessages(manager.packetHandler); if (wrapHandler(manager && manager.packetHandler)) { hookState = "installed"; break; } } catch (_) {} }
+  try { const chatManager = client && client.zDCMyQpIigq && client.zDCMyQpIigq.uMZoNlzMv; if (chatManager) wrapConsoleMessages(chatManager); } catch (_) {}
   const shouldSearch = !globalThis.__enemyEyePrivateHookInstalled && Date.now() - (globalThis.__enemyEyeLastHookScanAt || 0) >= 5000;
   if (shouldSearch) globalThis.__enemyEyeLastHookScanAt = Date.now();
   if (!globalThis.__enemyEyePrivateHookInstalled && !shouldSearch) hookState = globalThis.__enemyEyePrivateHookState || "searching";
@@ -104,6 +121,7 @@ const EXTRACT_SNAPSHOT = `(() => {
     for(const key of keys){let child;try{child=value[key];}catch(_){continue;}
       if(key==="handleReceivePrivateMessage"&&typeof child==="function"&&!child.__enemyEyeWrapped){if(wrapHandler(value))hookState="installed";}
       if(key==="handleServerMessage"&&typeof child==="function"&&!child.__enemyEyeServerWrapped)wrapServerMessages(value);
+      if(key==="addConsoleMessage"&&typeof child==="function"&&!child.__enemyEyeConsoleWrapped)wrapConsoleMessages(value);
       if(key==="packetHandler"&&child&&(typeof child==="object"||typeof child==="function")&&wrapHandler(child))hookState="installed";
       if(child&&(typeof child==="object"||typeof child==="function")&&depth<12&&key!=="window"&&key!=="document"&&key!=="parent")pending.push({value:child,depth:depth+1});
     }
@@ -770,7 +788,7 @@ async function run() {
   console.log("Local settings files are config.json, monitors.json, discord.json, and enemy-list.json.");
   await ensureChrome(config);
 
-  console.log("Enemy Eye build: 2026-12-14-chat-manager-discovery-v1");
+  console.log("Enemy Eye build: 2026-12-14-console-result-capture-v1");
   console.log("Log into Minibia in the Enemy Eye Chrome window. Monitoring starts when the game character is loaded.");
   console.log(`Location: ${config.locationLabel} · Enemy names: ${config.enemyNames.length} · Discord: ${validWebhook(config.discordWebhookUrl) ? "configured" : "not configured"}`);
   console.log(`Chrome options for next launch: ${config.lowRamMode ? "Low-RAM" : "standard"}; background drawing: ${config.keepGameDrawingInBackground ? "on" : "off"}; background tabs at full speed: ${config.backgroundTabsAtFullSpeed ? "on" : "off"}.`);
