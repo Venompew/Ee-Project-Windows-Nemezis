@@ -13,7 +13,7 @@ Przy każdym starcie program sprawdza gałąź `main` tego publicznego repozytor
 
 ## Pliki ustawień
 
-- `config.json` — ustawienia działania i Chrome, takie jak ścieżka do Chrome, port CDP, profil, tryb Low-RAM i interwał anty connection loss. Utworzone z `config.example.json`.
+- `config.json` — ustawienia działania i Chrome, takie jak ścieżka do Chrome, port CDP, profil, tryb Low-RAM, interwał anty connection loss oraz obsługa many. `manaF3Enabled` włącza F3 poniżej `manaF3Threshold`; `manaF3CooldownSeconds` ustawia odstęp ponownego użycia. Utworzone z `config.example.json`.
 - `monitors.json` — przypisania postaci do lokalizacji. Każdy wpis ma `playerName` i `locationLabel`. Szablon `monitors.example.json` zawiera dostępne miejsca z pustymi nickami.
 - `discord.json` — webhook Discorda w polu `webhookUrl`. Traktuj ten plik jak hasło.
 - `enemy-list.json` — własne nicki i gildie enemy oraz `statusGuilds`, czyli gildie uprawnione do poleceń prywatnych. Członkowie `statusGuilds` są pomijani w alertach. Dodatkowe sojusznicze gildie wpisz w `allyGuilds`; alerty obejmują pozostałe gildie i nicki z `enemyNames`.
