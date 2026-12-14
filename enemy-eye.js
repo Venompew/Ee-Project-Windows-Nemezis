@@ -113,25 +113,32 @@ const EXTRACT_SNAPSHOT = `(() => {
   const managers = [client && client.xFvdLuRunrrx, client && client.kvOKIifhynZS];
   let managerFound = managers.some(Boolean), packetHandlerFound = false;
   for (const manager of managers) { try { if (manager && manager.packetHandler) packetHandlerFound = true; if (manager && manager.packetHandler) wrapServerMessages(manager.packetHandler); if (wrapHandler(manager && manager.packetHandler)) { hookState = "installed"; break; } } catch (_) {} }
-  try { const chatManager = client && client.zDCMyQpIigq && client.zDCMyQpIigq.uMZoNlzMv; if (chatManager) wrapConsoleMessages(chatManager); } catch (_) {}
-  try {
-    const chatManager = client && client.zDCMyQpIigq && client.zDCMyQpIigq.uMZoNlzMv;
-    const consoleChannel = chatManager && typeof chatManager.getChannel === "function" ? chatManager.getChannel("Console") : null;
+  const readConsoleChannel = (channel) => {
+    if (!channel || !Array.isArray(channel.__contents)) return false;
+    globalThis.__enemyEyeConsoleChannelFound = true;
     const seenEntries = globalThis.__enemyEyeSeenConsoleEntries || (globalThis.__enemyEyeSeenConsoleEntries = new WeakSet());
-    for (const entry of consoleChannel && Array.isArray(consoleChannel.__contents) ? consoleChannel.__contents : []) {
+    for (const entry of channel.__contents) {
       if (!entry || typeof entry !== "object" || seenEntries.has(entry)) continue;
+      if (typeof entry.message !== "string") { seenEntries.add(entry); continue; }
+      if (serverQueue.length >= 100) break;
       seenEntries.add(entry);
-      if (typeof entry.message !== "string") continue;
       const at = entry.__time && typeof entry.__time.getTime === "function" ? Number(entry.__time.getTime()) : Date.now();
-      if (serverQueue.length < 100) serverQueue.push({ message: entry.message, at });
+      serverQueue.push({ message: entry.message, at });
     }
+    return true;
+  };
+  try {
+    const directChatManager = client && client.zDCMyQpIigq && client.zDCMyQpIigq.uMZoNlzMv;
+    if (directChatManager) wrapConsoleMessages(directChatManager);
+    if (directChatManager && typeof directChatManager.getChannel === "function") readConsoleChannel(directChatManager.getChannel("Console"));
   } catch (_) {}
-
-  const shouldSearch = (!globalThis.__enemyEyePrivateHookInstalled || !globalThis.__enemyEyeConsoleHookInstalled) && Date.now() - (globalThis.__enemyEyeLastHookScanAt || 0) >= 5000;
+  const shouldSearch = (!globalThis.__enemyEyePrivateHookInstalled || !globalThis.__enemyEyeConsoleHookInstalled || !globalThis.__enemyEyeConsoleChannelFound) && Date.now() - (globalThis.__enemyEyeLastHookScanAt || 0) >= 5000;
   if (shouldSearch) globalThis.__enemyEyeLastHookScanAt = Date.now();
   if (!globalThis.__enemyEyePrivateHookInstalled && !shouldSearch) hookState = globalThis.__enemyEyePrivateHookState || "searching";
   const pending = shouldSearch ? [ {value:client,depth:0} ] : []; let cursor=0; const seen=new WeakSet(); let inspected=0;
   while(cursor<pending.length&&inspected++<20000){const item=pending[cursor++],value=item.value,depth=item.depth;if(!value||(typeof value!=="object"&&typeof value!=="function")||seen.has(value)||depth>12)continue;seen.add(value);let keys;try{keys=Object.getOwnPropertyNames(value);}catch(_){continue;}
+    try { if (typeof value.getChannel === "function") readConsoleChannel(value.getChannel("Console")); } catch (_) {}
+    try { if (value.name === "Console" && Array.isArray(value.__contents)) readConsoleChannel(value); } catch (_) {}
     for(const key of keys){let child;try{child=value[key];}catch(_){continue;}
       if(key==="handleReceivePrivateMessage"&&typeof child==="function"&&!child.__enemyEyeWrapped){if(wrapHandler(value))hookState="installed";}
       if(key==="handleServerMessage"&&typeof child==="function"&&!child.__enemyEyeServerWrapped)wrapServerMessages(value);
@@ -153,7 +160,7 @@ const EXTRACT_SNAPSHOT = `(() => {
   const playerType=constants&&constants.TYPES&&Number.isFinite(constants.TYPES.PLAYER)?constants.TYPES.PLAYER:0,selfId=client.player.id,players=[],creatures=client.world.activeCreatures||{};
   for(const creature of Object.values(creatures)){if(!creature||creature.type!==playerType)continue;if(selfId!==undefined&&String(creature.id)===String(selfId))continue;if(typeof creature.name==="string"&&creature.name.trim())players.push(creature.name.trim());}
   const playerState=client.player.state||{},mana=Number(playerState.mana),maxMana=Number(playerState.maxMana);
-  return{state:"ready",playerName:String(client.player.name||""),mana:Number.isFinite(mana)?mana:null,maxMana:Number.isFinite(maxMana)?maxMana:null,players:[...new Set(players)],privateMessages,serverMessages,privateMessageHookState:hookState,privateMessageHookDiagnostic:hookDiagnostic};
+  return{state:"ready",playerName:String(client.player.name||""),mana:Number.isFinite(mana)?mana:null,maxMana:Number.isFinite(maxMana)?maxMana:null,players:[...new Set(players)],privateMessages,serverMessages,privateMessageHookState:hookState,privateMessageHookDiagnostic:hookDiagnostic,consoleChannelFound:!!globalThis.__enemyEyeConsoleChannelFound};
 })()`
 
 function pause(ms) {
@@ -833,7 +840,7 @@ async function run() {
   console.log("Local settings files are config.json, monitors.json, discord.json, and enemy-list.json.");
   await ensureChrome(config);
 
-  console.log("Enemy Eye build: 2026-12-14-mass-enemy-alert-v1");
+  console.log("Enemy Eye build: 2026-12-14-search-console-channel-v2");
   console.log(config.manaF3Enabled ? `Mana F3 enabled: below ${config.manaF3Threshold}; repeat every ${config.manaF3CooldownSeconds}s while low.` : "Mana F3 disabled.");
   console.log("Log into Minibia in the Enemy Eye Chrome window. Monitoring starts when the game character is loaded.");
   console.log(`Location: ${config.locationLabel} · Enemy names: ${config.enemyNames.length} · Discord: ${validWebhook(config.discordWebhookUrl) ? "configured" : "not configured"}`);
@@ -1067,7 +1074,8 @@ async function run() {
             : diagnostics.length ? "waiting (" + diagnostics.join("; ") + ")" : "no matching game character";
         const hookStates=[...new Set(snapshots.map((snapshot)=>snapshot.privateMessageHookState).filter(Boolean))];
         const hookDiagnostics=[...new Set(snapshots.map((snapshot)=>snapshot.privateMessageHookDiagnostic).filter(Boolean))];
-        console.log("[" + formatTime() + "] Minibia tabs: " + targets.length + "; monitored characters: " + playerStatus + "; visible players: " + observedNames.size + "; private-message hook: " + (hookStates.join(", ") || "unknown") + (hookDiagnostics.length?" [client keys: "+hookDiagnostics.join(" | ")+"]":"") + ".");
+        const consoleChannelsFound=snapshots.filter((snapshot)=>snapshot.consoleChannelFound).length;
+        console.log("[" + formatTime() + "] Minibia tabs: " + targets.length + "; monitored characters: " + playerStatus + "; visible players: " + observedNames.size + "; private-message hook: " + (hookStates.join(", ") || "unknown") + "; Console channel: " + consoleChannelsFound + "/" + snapshots.filter((snapshot)=>snapshot.state==="ready").length + (hookDiagnostics.length?" [client keys: "+hookDiagnostics.join(" | ")+"]":"") + ".");
       }
 
       if (selected.length === 0 && now - startedAt > config.loginWaitMinutes * 60 * 1000) {
