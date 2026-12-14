@@ -9,6 +9,13 @@ const { spawn } = require("node:child_process");
 const ROOT = __dirname;
 const CONFIG_PATH = path.join(ROOT, "config.json");
 const TEMPLATE_PATH = path.join(ROOT, "config.example.json");
+const ENEMY_LIST_PATH = path.join(ROOT, "enemy-list.json");
+const ENEMY_LIST_TEMPLATE_PATH = path.join(ROOT, "enemy-list.example.json");
+const MONITORS_PATH = path.join(ROOT, "monitors.json");
+const MONITORS_TEMPLATE_PATH = path.join(ROOT, "monitors.example.json");
+const DISCORD_PATH = path.join(ROOT, "discord.json");
+const DISCORD_TEMPLATE_PATH = path.join(ROOT, "discord.example.json");
+const GUILD_MEMBERS_PATH = path.join(ROOT, "guild-members.json");
 const SCAN_INTERVAL_MS = 1500;
 const PRESENCE_TTL_MS = 15000;
 
@@ -110,11 +117,63 @@ function expandEnvironment(value) {
   return value.replace(/%([^%]+)%/g, (match, key) => process.env[key] || match);
 }
 
+function readJson(filePath, fallback) {
+  return fs.existsSync(filePath) ? JSON.parse(fs.readFileSync(filePath, "utf8")) : fallback;
+}
+
+function writeJson(filePath, value) {
+  fs.writeFileSync(filePath, `${JSON.stringify(value, null, 2)}\n`, "utf8");
+}
+
+function watchedConfigFiles() {
+  return [CONFIG_PATH, ENEMY_LIST_PATH, MONITORS_PATH, DISCORD_PATH, GUILD_MEMBERS_PATH];
+}
+
+function ensureLocalFiles() {
+  let legacyConfig = {};
+  if (fs.existsSync(CONFIG_PATH)) {
+    try { legacyConfig = JSON.parse(fs.readFileSync(CONFIG_PATH, "utf8")); } catch (_) {}
+  } else {
+    fs.copyFileSync(TEMPLATE_PATH, CONFIG_PATH);
+  }
+
+  if (!fs.existsSync(MONITORS_PATH)) {
+    let monitors = Array.isArray(legacyConfig.monitors) ? legacyConfig.monitors : null;
+    if (!monitors && String(legacyConfig.playerName || "").trim()) {
+      monitors = [{
+        playerName: legacyConfig.playerName,
+        locationLabel: legacyConfig.locationLabel || "Kazo North Bless"
+      }];
+    }
+    if (monitors) writeJson(MONITORS_PATH, monitors);
+    else fs.copyFileSync(MONITORS_TEMPLATE_PATH, MONITORS_PATH);
+  }
+
+  if (!fs.existsSync(DISCORD_PATH)) {
+    if (legacyConfig.discordWebhookUrl) writeJson(DISCORD_PATH, { webhookUrl: legacyConfig.discordWebhookUrl });
+    else fs.copyFileSync(DISCORD_TEMPLATE_PATH, DISCORD_PATH);
+  }
+
+  if (!fs.existsSync(ENEMY_LIST_PATH)) {
+    const enemyList = {
+      enemyNames: Array.isArray(legacyConfig.enemyNames) ? legacyConfig.enemyNames : [],
+      enemyGuilds: legacyConfig.enemyGuilds && typeof legacyConfig.enemyGuilds === "object" ? legacyConfig.enemyGuilds : {},
+      statusGuilds: Array.isArray(legacyConfig.statusGuilds) ? legacyConfig.statusGuilds : []
+    };
+    if (enemyList.enemyNames.length || Object.keys(enemyList.enemyGuilds).length || enemyList.statusGuilds.length) {
+      writeJson(ENEMY_LIST_PATH, enemyList);
+    } else {
+      fs.copyFileSync(ENEMY_LIST_TEMPLATE_PATH, ENEMY_LIST_PATH);
+    }
+  }
+}
+
 function readConfig() {
   const config = JSON.parse(fs.readFileSync(CONFIG_PATH, "utf8"));
-  const rosterPath = path.join(ROOT, "guild-members.json");
-  const roster = fs.existsSync(rosterPath) ? JSON.parse(fs.readFileSync(rosterPath, "utf8")) : {};
-  config.enemyGuilds = { ...(config.enemyGuilds || {}), ...(roster.enemyGuilds || {}) };
+  const enemyList = readJson(ENEMY_LIST_PATH, {});
+  const roster = readJson(GUILD_MEMBERS_PATH, {});
+  const discord = readJson(DISCORD_PATH, {});
+  config.enemyGuilds = { ...(enemyList.enemyGuilds || {}), ...(roster.enemyGuilds || {}) };
   config.chromePath = path.resolve(expandEnvironment(config.chromePath));
   config.profilePath = path.resolve(expandEnvironment(config.profilePath));
   config.debugPort = Number(config.debugPort) || 9334;
@@ -124,28 +183,28 @@ function readConfig() {
   config.backgroundTabsAtFullSpeed = config.backgroundTabsAtFullSpeed !== false;
   config.antiConnectionLoss = config.antiConnectionLoss !== false;
   config.antiConnectionLossIntervalMinutes = Math.max(5, Number(config.antiConnectionLossIntervalMinutes) || 5);
-  config.locationLabel = String(config.locationLabel || "Kazo North Bless").trim();
-  config.playerName = String(config.playerName || "").trim();
+  config.locationLabel = "Kazo North Bless";
+  config.playerName = "";
   config.enemyGuilds = config.enemyGuilds && typeof config.enemyGuilds === "object" && !Array.isArray(config.enemyGuilds)
     ? Object.fromEntries(Object.entries(config.enemyGuilds).map(([guild, names]) => [
       String(guild).trim(), Array.isArray(names) ? [...new Set(names.map((name) => String(name).trim()).filter(Boolean))] : []
     ]))
     : {};
-  const configuredEnemies = Array.isArray(config.enemyNames) ? config.enemyNames : [];
+  const configuredEnemies = Array.isArray(enemyList.enemyNames) ? enemyList.enemyNames : [];
   config.enemyNames = [...new Set([
     ...configuredEnemies.map((name) => String(name).trim()).filter(Boolean),
     ...Object.values(config.enemyGuilds).flat()
   ])];
-  config.monitors = Array.isArray(config.monitors)
-    ? config.monitors
+  config.monitors = Array.isArray(readJson(MONITORS_PATH, []))
+    ? readJson(MONITORS_PATH, [])
       .filter((monitor) => monitor && typeof monitor.locationLabel === "string")
       .map((monitor) => ({
         playerName: String(monitor.playerName || "").trim(),
         locationLabel: String(monitor.locationLabel || config.locationLabel).trim()
       }))
     : [];
-  config.statusGuilds = Array.isArray(config.statusGuilds) ? config.statusGuilds.map((name) => String(name).trim()).filter(Boolean) : [];
-  config.discordWebhookUrl = String(config.discordWebhookUrl || "").trim();
+  config.statusGuilds = Array.isArray(enemyList.statusGuilds) ? enemyList.statusGuilds.map((name) => String(name).trim()).filter(Boolean) : [];
+  config.discordWebhookUrl = String(discord.webhookUrl || "").trim();
   return config;
 }
 
@@ -548,21 +607,13 @@ function formatTime() {
 }
 
 async function run() {
-  let createdConfig = false;
-  if (!fs.existsSync(CONFIG_PATH)) {
-    fs.copyFileSync(TEMPLATE_PATH, CONFIG_PATH);
-    createdConfig = true;
-  }
-
+  ensureLocalFiles();
   let config = readConfig();
-  let configMtime = fs.statSync(CONFIG_PATH).mtimeMs;
-  let rosterMtime = fs.statSync(path.join(ROOT, "guild-members.json")).mtimeMs;
-  if (createdConfig) {
-    console.log(`Created ${CONFIG_PATH}. You can edit enemyNames and discordWebhookUrl while the monitor runs.`);
-  }
+  let watchedMtimes = watchedConfigFiles().map((filePath) => fs.statSync(filePath).mtimeMs);
+  console.log("Local settings files are config.json, monitors.json, discord.json, and enemy-list.json.");
   await ensureChrome(config);
 
-  console.log("Enemy Eye build: 2026-12-14-search-exiva-v4");
+  console.log("Enemy Eye build: 2026-12-14-config-split-v1");
   console.log("Log into Minibia in the Enemy Eye Chrome window. Monitoring starts when the game character is loaded.");
   console.log(`Location: ${config.locationLabel} · Enemy names: ${config.enemyNames.length} · Discord: ${validWebhook(config.discordWebhookUrl) ? "configured" : "not configured"}`);
   console.log(`Chrome options for next launch: ${config.lowRamMode ? "Low-RAM" : "standard"}; background drawing: ${config.keepGameDrawingInBackground ? "on" : "off"}; background tabs at full speed: ${config.backgroundTabsAtFullSpeed ? "on" : "off"}.`);
@@ -582,12 +633,10 @@ async function run() {
 
   while (true) {
     try {
-      const currentMtime = fs.statSync(CONFIG_PATH).mtimeMs;
-      const currentRosterMtime = fs.statSync(path.join(ROOT, "guild-members.json")).mtimeMs;
-      if (currentMtime !== configMtime || currentRosterMtime !== rosterMtime) {
+      const currentMtimes = watchedConfigFiles().map((filePath) => fs.statSync(filePath).mtimeMs);
+      if (currentMtimes.some((mtime, index) => mtime !== watchedMtimes[index])) {
         config = readConfig();
-        configMtime = fs.statSync(CONFIG_PATH).mtimeMs;
-        rosterMtime = currentRosterMtime;
+        watchedMtimes = currentMtimes;
         console.log(`[${formatTime()}] Reloaded config: ${config.enemyNames.length} enemy names; Discord ${validWebhook(config.discordWebhookUrl) ? "configured" : "not configured"}.`);
       }
 
