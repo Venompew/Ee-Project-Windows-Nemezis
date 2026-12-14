@@ -779,21 +779,22 @@ const CHAT_MANAGER_JS = `(() => {
   if(!client)return null;
   try{
     const direct=client.zDCMyQpIigq&&client.zDCMyQpIigq.uMZoNlzMv;
-    if(direct)return direct;
+    if(direct&&typeof direct.getChannel==="function"&&typeof direct.iNJfNbdoaBn==="function")return direct;
   }catch(_){}
   try{
     const cached=globalThis.__enemyEyeChatManager;
-    if(cached&&typeof cached.getChannel==="function")return cached;
+    if(cached&&typeof cached.getChannel==="function"&&typeof cached.iNJfNbdoaBn==="function")return cached;
   }catch(_){}
-  const pending=[{value:client,depth:0}],seen=new WeakSet();let cursor=0,inspected=0;
+  const pending=[{value:client,depth:0}],seen=new WeakSet();let cursor=0,inspected=0,fallback=null;
   while(cursor<pending.length&&inspected++<12000){
     const item=pending[cursor++],value=item.value,depth=item.depth;
     if(!value||(typeof value!=="object"&&typeof value!=="function")||seen.has(value)||depth>10)continue;
     seen.add(value);
-    try{if(typeof value.getChannel==="function"&&(typeof value.iNJfNbdoaBn==="function"||Array.isArray(value.channels))){globalThis.__enemyEyeChatManager=value;return value;}}catch(_){}
+    try{if(typeof value.getChannel==="function"&&typeof value.iNJfNbdoaBn==="function"){globalThis.__enemyEyeChatManager=value;return value;}if(!fallback&&typeof value.getChannel==="function"&&(typeof value.getChannelById==="function"||Array.isArray(value.channels)))fallback=value;}catch(_){}
     let keys;try{keys=Object.getOwnPropertyNames(value);}catch(_){continue;}
     for(const key of keys){let child;try{child=value[key];}catch(_){continue;}if(child&&(typeof child==="object"||typeof child==="function")&&depth<10&&key!=="window"&&key!=="document"&&key!=="parent")pending.push({value:child,depth:depth+1});}
   }
+  if(fallback){globalThis.__enemyEyeChatManager=fallback;return fallback;}
   return null;
 })()`;
 const OPEN_PRIVATE_CHAT = `(() => {
@@ -860,7 +861,7 @@ async function run() {
   console.log("Local settings files are config.json, monitors.json, discord.json, and enemy-list.json.");
   await ensureChrome(config);
 
-  console.log("Enemy Eye build: 2026-12-14-alarm-watch-v1");
+  console.log("Enemy Eye build: 2026-12-14-alarm-chat-open-v2");
   console.log(`Logs: enemy-eye.log · Discord enemy summary: every ${config.discordSummaryIntervalMinutes} minutes when there are sightings.`);
   console.log(config.manaF3Enabled ? `Mana F3 enabled: below ${config.manaF3Threshold}; repeat every ${config.manaF3CooldownSeconds}s while low.` : "Mana F3 disabled.");
   console.log("Log into Minibia in the Enemy Eye Chrome window. Monitoring starts when the game character is loaded.");
