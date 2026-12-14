@@ -798,7 +798,7 @@ async function run() {
   console.log("Local settings files are config.json, monitors.json, discord.json, and enemy-list.json.");
   await ensureChrome(config);
 
-  console.log("Enemy Eye build: 2026-12-14-ignore-allies-v1");
+  console.log("Enemy Eye build: 2026-12-14-exiva-result-cache-v1");
   console.log("Log into Minibia in the Enemy Eye Chrome window. Monitoring starts when the game character is loaded.");
   console.log(`Location: ${config.locationLabel} · Enemy names: ${config.enemyNames.length} · Discord: ${validWebhook(config.discordWebhookUrl) ? "configured" : "not configured"}`);
   console.log(`Chrome options for next launch: ${config.lowRamMode ? "Low-RAM" : "standard"}; background drawing: ${config.keepGameDrawingInBackground ? "on" : "off"}; background tabs at full speed: ${config.backgroundTabsAtFullSpeed ? "on" : "off"}.`);
@@ -814,6 +814,7 @@ async function run() {
   const lastStatusReplyAt = new Map();
   const lastSearchAt = new Map();
   const searchJobs = new Map();
+  const recentServerMessages = new Map();
   let lastTargetCount = -1;
 
   while (true) {
@@ -835,6 +836,15 @@ async function run() {
         } catch (_) {
           // A target may briefly lose its execution context during a game reload.
         }
+      }
+
+      const serverMessageCutoff = Date.now() - 30000;
+      const activeTargetIds = new Set(targets.map((target) => target.id));
+      for (const targetId of recentServerMessages.keys()) if (!activeTargetIds.has(targetId)) recentServerMessages.delete(targetId);
+      for (const snapshot of snapshots) {
+        const cached = recentServerMessages.get(snapshot.targetId) || [];
+        cached.push(...(snapshot.serverMessages || []));
+        recentServerMessages.set(snapshot.targetId, cached.filter((message) => message.at >= serverMessageCutoff).slice(-100));
       }
 
       const enemyLookup = new Set(config.enemyNames.map(normalize).filter(Boolean));
@@ -876,7 +886,7 @@ async function run() {
         searchJobs.set(job.id,job);
       }}
       for(const [jobId,job] of searchJobs){
-        for(const result of job.results){if(result.message||result.error||!result.targetId)continue;const source=snapshots.find(item=>item.targetId===result.targetId);for(const serverMessage of source&&source.serverMessages||[]){if(serverMessage.at>=result.issuedAt&&isExivaResult(serverMessage.message,job.targetName)){result.message=String(serverMessage.message).slice(0,140);console.log("["+formatTime()+"] Exiva result from "+result.playerName+" received for \""+job.targetName+"\".");break;}}}
+        for(const result of job.results){if(result.message||result.error||!result.targetId)continue;for(const serverMessage of recentServerMessages.get(result.targetId)||[]){if(serverMessage.at>=result.issuedAt&&isExivaResult(serverMessage.message,job.targetName)){result.message=String(serverMessage.message).slice(0,140);console.log("["+formatTime()+"] Exiva result from "+result.playerName+" received for \""+job.targetName+"\".");break;}}}
         if(Date.now()<job.deadline)continue;
         try{for(const part of searchReplyParts(job))await sendPrivateReply(job.replyTargetId,job.sender,part);console.log("["+formatTime()+"] Search results sent to "+job.sender+".");}catch(error){console.error("["+formatTime()+"] Search reply to "+job.sender+" failed: "+error.message);}searchJobs.delete(jobId);
       }
