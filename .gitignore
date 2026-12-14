@@ -1,2 +1,5 @@
 config.json
+monitors.json
+discord.json
+enemy-list.json
 *.log
