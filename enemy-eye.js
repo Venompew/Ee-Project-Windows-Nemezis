@@ -811,7 +811,7 @@ async function run() {
   console.log("Local settings files are config.json, monitors.json, discord.json, and enemy-list.json.");
   await ensureChrome(config);
 
-  console.log("Enemy Eye build: 2026-12-14-mana-f3-v1");
+  console.log("Enemy Eye build: 2026-12-14-search-reply-v2");
   console.log(config.manaF3Enabled ? `Mana F3 enabled: below ${config.manaF3Threshold}; repeat every ${config.manaF3CooldownSeconds}s while low.` : "Mana F3 disabled.");
   console.log("Log into Minibia in the Enemy Eye Chrome window. Monitoring starts when the game character is loaded.");
   console.log(`Location: ${config.locationLabel} · Enemy names: ${config.enemyNames.length} · Discord: ${validWebhook(config.discordWebhookUrl) ? "configured" : "not configured"}`);
@@ -920,7 +920,7 @@ async function run() {
       for(const [jobId,job] of searchJobs){
         for(const result of job.results){if(result.message||result.error||!result.targetId)continue;for(const serverMessage of recentServerMessages.get(result.targetId)||[]){if(serverMessage.at>=result.issuedAt&&isExivaResult(serverMessage.message,job.targetName)){result.message=String(serverMessage.message).slice(0,140);console.log("["+formatTime()+"] Exiva result from "+result.playerName+" received for \""+job.targetName+"\".");break;}}}
         if(Date.now()<job.deadline)continue;
-        try{for(const part of searchReplyParts(job))await sendPrivateReply(job.replyTargetId,job.sender,part);console.log("["+formatTime()+"] Search results sent to "+job.sender+".");}catch(error){console.error("["+formatTime()+"] Search reply to "+job.sender+" failed: "+error.message);}searchJobs.delete(jobId);
+        try{const hits=job.results.filter(result=>result.message);const misses=job.results.filter(result=>!result.message);const replies=hits.map(result=>job.targetName+" — "+result.playerName+": "+result.message).concat(misses.length?searchReplyParts({...job,results:misses}):[]);for(const reply of replies){console.log("["+formatTime()+"] Sending Search reply to "+job.sender+": "+reply);await sendPrivateReply(job.replyTargetId,job.sender,reply);await pause(250);}console.log("["+formatTime()+"] Search results sent to "+job.sender+".");}catch(error){console.error("["+formatTime()+"] Search reply to "+job.sender+" failed: "+error.message);}searchJobs.delete(jobId);
       }
 
       const keepAliveNow = Date.now();
